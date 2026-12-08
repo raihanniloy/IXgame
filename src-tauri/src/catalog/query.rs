@@ -60,6 +60,37 @@ pub fn status(conn: &Connection, syncing: bool) -> AppResult<CatalogStatus> {
     })
 }
 
+const CARD_COLUMNS: &str = "g.id, g.display_title, count(r.id), max(r.total_size) AS max_size, max(r.mtime) AS latest_mtime,
+                group_concat(DISTINCT r.repacker),
+                (SELECT r2.cover_href FROM releases r2 WHERE r2.game_id = g.id AND r2.removed = 0 AND r2.cover_href IS NOT NULL
+                 ORDER BY r2.mtime DESC LIMIT 1),
+                g.rating, g.genres";
+
+fn card_from_row(r: &rusqlite::Row<'_>, base_url: &str) -> rusqlite::Result<GameCard> {
+    let repackers: Option<String> = r.get(5)?;
+    let cover: Option<String> = r.get(6)?;
+    Ok(GameCard {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        release_count: r.get(2)?,
+        max_size: r.get::<_, Option<i64>>(3)?.unwrap_or(0),
+        latest_mtime: r.get(4)?,
+        repackers: repackers.map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default(),
+        cover_url: cover.map(|h| format!("{}{}", base_url.trim_end_matches('/'), h)),
+        rating: r.get(7)?,
+        genres: json_list(r.get(8)?),
+    })
+}
+
+/// Card for one game (None when it has no live releases).
+pub fn game_card(conn: &Connection, base_url: &str, id: i64) -> AppResult<Option<GameCard>> {
+    use rusqlite::OptionalExtension;
+    let sql = format!(
+        "SELECT {CARD_COLUMNS} FROM games g JOIN releases r ON r.game_id = g.id AND r.removed = 0 WHERE g.id = ?1 GROUP BY g.id"
+    );
+    Ok(conn.query_row(&sql, [id], |r| card_from_row(r, base_url)).optional()?)
+}
+
 pub fn list_games(
     conn: &Connection,
     base_url: &str,
@@ -97,11 +128,7 @@ pub fn list_games(
     )?;
 
     let sql = format!(
-        "SELECT g.id, g.display_title, count(r.id), max(r.total_size) AS max_size, max(r.mtime) AS latest_mtime,
-                group_concat(DISTINCT r.repacker),
-                (SELECT r2.cover_href FROM releases r2 WHERE r2.game_id = g.id AND r2.removed = 0 AND r2.cover_href IS NOT NULL
-                 ORDER BY r2.mtime DESC LIMIT 1),
-                g.rating, g.genres
+        "SELECT {CARD_COLUMNS}
          FROM games g JOIN releases r ON r.game_id = g.id AND r.removed = 0
          {filter}
          GROUP BY g.id
@@ -112,21 +139,7 @@ pub fn list_games(
     args.push(Value::Integer(offset.max(0)));
     let mut stmt = conn.prepare(&sql)?;
     let items = stmt
-        .query_map(params_from_iter(args.iter()), |r| {
-            let repackers: Option<String> = r.get(5)?;
-            let cover: Option<String> = r.get(6)?;
-            Ok(GameCard {
-                id: r.get(0)?,
-                title: r.get(1)?,
-                release_count: r.get(2)?,
-                max_size: r.get::<_, Option<i64>>(3)?.unwrap_or(0),
-                latest_mtime: r.get(4)?,
-                repackers: repackers.map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default(),
-                cover_url: cover.map(|h| format!("{}{}", base_url.trim_end_matches('/'), h)),
-                rating: r.get(7)?,
-                genres: json_list(r.get(8)?),
-            })
-        })?
+        .query_map(params_from_iter(args.iter()), |r| card_from_row(r, base_url))?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(GamePage { total, items })
 }

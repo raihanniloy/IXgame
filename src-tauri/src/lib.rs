@@ -6,6 +6,7 @@ pub mod enrich;
 pub mod error;
 pub mod h5ai;
 pub mod imgcache;
+pub mod library;
 pub mod settings;
 
 use tauri::Manager;
@@ -148,6 +149,12 @@ pub fn run() {
             commands::image_cache_info,
             commands::clear_image_cache,
             commands::app_info,
+            commands::get_user_game,
+            commands::set_library,
+            commands::set_favorite,
+            commands::set_play_entry,
+            commands::remove_play_entry,
+            commands::list_user_games,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

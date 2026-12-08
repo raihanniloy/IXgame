@@ -13,6 +13,7 @@ pub const MAX_CONCURRENT_FILES: &str = "max_concurrent_files";
 pub const RAWG_API_KEY: &str = "rawg_api_key";
 pub const SYNC_INTERVAL_HOURS: &str = "sync_interval_hours";
 pub const METADATA_SOURCE: &str = "metadata_source";
+pub const AUTO_LIBRARY: &str = "auto_library";
 
 pub const KEYS: &[&str] = &[
     SERVER_BASE_URL,
@@ -22,6 +23,7 @@ pub const KEYS: &[&str] = &[
     RAWG_API_KEY,
     SYNC_INTERVAL_HOURS,
     METADATA_SOURCE,
+    AUTO_LIBRARY,
 ];
 
 /// Defaults; `download_dir` default depends on the OS and is passed in.
@@ -34,6 +36,7 @@ pub fn defaults(download_dir: &str) -> BTreeMap<String, String> {
         (RAWG_API_KEY, ""),
         (SYNC_INTERVAL_HOURS, "6"),
         (METADATA_SOURCE, "steam"),
+        (AUTO_LIBRARY, "true"),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -81,6 +84,11 @@ pub fn validate(key: &str, value: &str) -> AppResult<()> {
         METADATA_SOURCE => {
             if !matches!(value, "steam" | "rawg") {
                 return bad("must be 'steam' or 'rawg'");
+            }
+        }
+        AUTO_LIBRARY => {
+            if !matches!(value, "true" | "false") {
+                return bad("must be 'true' or 'false'");
             }
         }
         _ => return Err(AppError::Invalid(format!("unknown setting '{key}'"))),

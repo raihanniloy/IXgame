@@ -237,3 +237,39 @@ pub fn app_info(app: AppHandle, state: State<'_, AppState>) -> AppInfo {
         data_dir: state.db.path.parent().map(|p| p.display().to_string()).unwrap_or_default(),
     }
 }
+
+// ------------------------------------------------------------------ library
+
+use crate::library::{self, PlayEntryInput, UserGame, UserGameItem};
+
+#[tauri::command]
+pub fn get_user_game(state: State<'_, AppState>, game_id: i64) -> AppResult<Option<UserGame>> {
+    library::get(&*state.db.conn()?, game_id)
+}
+
+#[tauri::command]
+pub fn set_library(state: State<'_, AppState>, game_id: i64, value: bool) -> AppResult<UserGame> {
+    library::set_library(&*state.db.conn()?, game_id, value)
+}
+
+#[tauri::command]
+pub fn set_favorite(state: State<'_, AppState>, game_id: i64, value: bool) -> AppResult<UserGame> {
+    library::set_favorite(&*state.db.conn()?, game_id, value)
+}
+
+#[tauri::command]
+pub fn set_play_entry(state: State<'_, AppState>, entry: PlayEntryInput) -> AppResult<UserGame> {
+    library::set_play_entry(&*state.db.conn()?, &entry)
+}
+
+#[tauri::command]
+pub fn remove_play_entry(state: State<'_, AppState>, game_id: i64) -> AppResult<()> {
+    library::remove_play_entry(&*state.db.conn()?, game_id)
+}
+
+#[tauri::command]
+pub fn list_user_games(state: State<'_, AppState>, filter: String) -> AppResult<Vec<UserGameItem>> {
+    let conn = state.db.conn()?;
+    let cfg = settings::get_all(&*conn, &state.default_download_dir)?;
+    library::list(&*conn, &cfg[settings::SERVER_BASE_URL], &filter)
+}

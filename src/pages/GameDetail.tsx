@@ -4,11 +4,15 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import CoverImage from "../components/CoverImage";
 import DownloadDialog from "../components/DownloadDialog";
 import { Button, ICONS, Icon, Panel, Pill, SectionTitle, btnClass } from "../components/ui";
+import FavoriteButton from "../components/FavoriteButton";
+import LibraryButton from "../components/LibraryButton";
+import TrackButton from "../components/TrackButton";
 import MetadataMatchDialog from "../components/MetadataMatchDialog";
 import {
   openDownloadFolder,
   useDownloads,
   useGame,
+  useUserGame,
   type FileEntry, type GameDetail as GameDetailData,
   type Release,
 } from "../lib/api";
@@ -82,6 +86,7 @@ function metaBox(m: number) {
 function Hero({ game }: { game: GameDetailData }) {
   const bg = game.background_url ? rawgThumb(game.background_url, 1280) : null;
   const n = game.releases.length;
+  const user = useUserGame(game.id).data;
   return (
     <section className="synth-sky relative overflow-hidden border-b border-neon-pink/35">
       {bg ? (
@@ -140,6 +145,11 @@ function Hero({ game }: { game: GameDetailData }) {
                 ))}
               </div>
             )}
+            <div className="mt-1 flex flex-wrap items-center gap-3">
+              <LibraryButton gameId={game.id} inLibrary={!!user?.in_library} />
+              <FavoriteButton gameId={game.id} favorite={!!user?.favorite} />
+              <TrackButton gameId={game.id} title={game.title} entry={user} />
+            </div>
           </div>
         </div>
       </div>
