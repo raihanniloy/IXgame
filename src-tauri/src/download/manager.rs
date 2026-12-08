@@ -298,6 +298,9 @@ impl Manager {
         match result {
             Ok(()) => {
                 let _ = store::set_status(&conn, id, "completed", None);
+                if settings::get_all(&conn, &self.default_download_dir).map(|c| c[settings::AUTO_LIBRARY] == "true").unwrap_or(false) {
+                    let _ = crate::library::auto_add_for_download(&conn, id);
+                }
                 let title = conn
                     .query_row(
                         "SELECT coalesce(g.display_title, r.folder_name) FROM downloads d JOIN releases r ON r.id = d.release_id

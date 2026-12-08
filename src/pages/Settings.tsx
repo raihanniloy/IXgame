@@ -26,6 +26,7 @@ const DEFAULTS: Record<string, string> = {
   metadata_source: "steam",
   rawg_api_key: "",
   sync_interval_hours: "6",
+  auto_library: "true",
 };
 
 function Stepper({
@@ -253,6 +254,22 @@ export default function Settings() {
                 <Button onClick={() => setRefetchSource(null)}>Not now</Button>
               </div>
             )}
+          </Panel>
+
+          <Panel className="flex flex-col gap-[18px]">
+            <CardTitle icon={ICONS.folder} tone="text-neon-cyan">Library</CardTitle>
+            <label className="flex cursor-pointer items-center justify-between gap-4">
+              <span>
+                <span className="block text-sm font-semibold">Add downloaded games to Library automatically</span>
+                <span className="mt-[3px] block text-[13px] text-muted">When a download completes</span>
+              </span>
+              <input
+                type="checkbox"
+                className="h-5 w-5 shrink-0 cursor-pointer"
+                checked={form.auto_library !== "false"}
+                onChange={(ev) => set("auto_library", ev.target.checked ? "true" : "false")}
+              />
+            </label>
           </Panel>
 
           <Panel className="flex flex-col gap-[18px]">

@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { useSyncStore, type SyncProgress } from "./syncStore";
 import { useDownloadStore, type DownloadProgress } from "./downloadStore";
 import { useEnrichStore, type EnrichProgress } from "./enrichStore";
+import type { PlayStatus } from "./personality";
 
 export interface DbInfo {
   path: string;
@@ -363,6 +364,11 @@ export const useDownloadEvents = () => {
         (e) => {
           if (e.payload.status !== "active") useDownloadStore.getState().drop(e.payload.id);
           qc.invalidateQueries({ queryKey: ["downloads"] });
+          if (e.payload.status === "completed") {
+            // A completed download may auto-add the game to the library.
+            qc.invalidateQueries({ queryKey: ["user_games"] });
+            qc.invalidateQueries({ queryKey: ["user_game"] });
+          }
         },
       ),
     );
@@ -384,3 +390,89 @@ export const useClearImageCache = () => {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["image_cache"] }),
   });
 };
+
+// ---- Library / favorites / play tracking ----
+export type { PlayStatus } from "./personality";
+export type UserGameFilter = "library" | "favorites" | "played";
+
+export interface UserGame {
+  game_id: number;
+  in_library: boolean;
+  favorite: boolean;
+  play_status: PlayStatus | null;
+  score: number | null;
+  hours: number | null;
+  notes: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  added_at: number;
+  updated_at: number;
+}
+export interface UserGameItem {
+  game: GameCard;
+  entry: UserGame;
+  downloaded: boolean;
+}
+export interface PlayEntryInput {
+  game_id: number;
+  play_status: PlayStatus;
+  score: number | null;
+  hours: number | null;
+  notes: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export const getUserGame = (gameId: number): Promise<UserGame | null> =>
+  invoke("get_user_game", { gameId });
+export const listUserGames = (filter: UserGameFilter): Promise<UserGameItem[]> =>
+  invoke("list_user_games", { filter });
+
+export const useUserGame = (gameId: number) =>
+  useQuery({
+    queryKey: ["user_game", gameId],
+    queryFn: () => getUserGame(gameId),
+    enabled: Number.isFinite(gameId),
+  });
+export const useUserGames = (filter: UserGameFilter) =>
+  useQuery({ queryKey: ["user_games", filter], queryFn: () => listUserGames(filter) });
+
+/** Whether a game is favorited; all cards share one cached favorites query. */
+export const useIsFavorite = (gameId: number): boolean =>
+  useQuery({
+    queryKey: ["user_games", "favorites"],
+    queryFn: () => listUserGames("favorites"),
+    select: (items) => items.some((i) => i.game.id === gameId),
+  }).data ?? false;
+
+function useUserGameMutation<V>(fn: (v: V) => Promise<unknown>, idOf: (v: V) => number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: (_d, v) => {
+      qc.invalidateQueries({ queryKey: ["user_game", idOf(v)] });
+      qc.invalidateQueries({ queryKey: ["user_games"] });
+    },
+  });
+}
+
+export const useSetLibrary = () =>
+  useUserGameMutation(
+    (v: { gameId: number; value: boolean }): Promise<UserGame> => invoke("set_library", v),
+    (v) => v.gameId,
+  );
+export const useSetFavorite = () =>
+  useUserGameMutation(
+    (v: { gameId: number; value: boolean }): Promise<UserGame> => invoke("set_favorite", v),
+    (v) => v.gameId,
+  );
+export const useSetPlayEntry = () =>
+  useUserGameMutation(
+    (entry: PlayEntryInput): Promise<UserGame> => invoke("set_play_entry", { entry }),
+    (entry) => entry.game_id,
+  );
+export const useRemovePlayEntry = () =>
+  useUserGameMutation(
+    (v: { gameId: number }): Promise<void> => invoke("remove_play_entry", v),
+    (v) => v.gameId,
+  );

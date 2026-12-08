@@ -3,6 +3,8 @@ import { Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Sidebar from "./components/Sidebar";
 import Store from "./pages/Store";
+import Library from "./pages/Library";
+import Played from "./pages/Played";
 import Downloads from "./pages/Downloads";
 import Settings from "./pages/Settings";
 import GameDetail from "./pages/GameDetail";
@@ -47,6 +49,8 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Store />} />
           <Route path="/game/:id" element={<GameDetail />} />
+          <Route path="/library" element={<Library />} />
+          <Route path="/played" element={<Played />} />
           <Route path="/downloads" element={<Downloads />} />
           <Route path="/settings" element={<Settings />} />
         </Routes>

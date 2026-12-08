@@ -1,8 +1,10 @@
+import { useMemo } from "react";
 import { NavLink } from "react-router-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useCatalogStatus, useDiskFree, useDownloads, useEnrichStatus, useSettings } from "../lib/api";
+import { useCatalogStatus, useDiskFree, useDownloads, useEnrichStatus, useSettings, useUserGames } from "../lib/api";
 import { formatBytes } from "../lib/format";
 import { ProgressBar } from "./ui";
+import { computePersonality, JACK_OF_ALL } from "../lib/personality";
 import logo from "../assets/logo.png";
 
 const stroke = {
@@ -27,6 +29,28 @@ const links = [
         <rect x="14" y="3" width="7" height="7" rx="1.5" />
         <rect x="3" y="14" width="7" height="7" rx="1.5" />
         <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </svg>
+    ),
+  },
+  {
+    to: "/library",
+    label: "Library",
+    icon: (
+      <svg {...stroke}>
+        <path d="M4 4v16" />
+        <path d="M9 4v16" />
+        <path d="M14.5 5.5l4-1 2.5 15-4 1z" />
+      </svg>
+    ),
+  },
+  {
+    to: "/played",
+    label: "My Played",
+    icon: (
+      <svg {...stroke}>
+        <rect x="2.5" y="7" width="19" height="11" rx="5" />
+        <path d="M7.5 10v5M5 12.5h5" />
+        <path d="M16 11.5h.01M18.5 13.5h.01" />
       </svg>
     ),
   },
@@ -77,6 +101,18 @@ export default function Sidebar() {
     (d) => d.status === "active" || d.status === "queued",
   ).length;
   const offline = !!status?.last_sync_error;
+  const played = useUserGames("played").data;
+  const personality = useMemo(() => {
+    const p = computePersonality(
+      (played ?? []).map((i) => ({
+        title: i.game.title,
+        genres: i.game.genres,
+        play_status: i.entry.play_status!,
+        score: i.entry.score,
+      })),
+    );
+    return p.primary ? { ...(p.isJack ? JACK_OF_ALL : p.primary), title: p.title } : null;
+  }, [played]);
   return (
     <aside className="fixed inset-y-0 left-0 flex w-64 flex-col gap-6 border-r border-line bg-[linear-gradient(180deg,rgba(20,14,44,0.9)_0%,rgba(7,6,15,0.95)_100%)] px-4 pb-6 pt-[18px]">
       <img src={logo} alt="IXgame" className="block h-auto w-full max-w-[212px]" draggable={false} />
@@ -107,6 +143,23 @@ export default function Sidebar() {
           </NavLink>
         ))}
       </nav>
+      {personality && (
+        <NavLink
+          to="/played"
+          title={personality.tagline}
+          className="flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-[13px] font-semibold text-white no-underline transition hover:brightness-125"
+          style={{
+            borderColor: `${personality.color}66`,
+            background: `${personality.color}14`,
+            boxShadow: `0 0 16px ${personality.color}26`,
+          }}
+        >
+          <span className="text-xl" aria-hidden>
+            {personality.emoji}
+          </span>
+          <span className="min-w-0 truncate">{personality.title}</span>
+        </NavLink>
+      )}
       <div className="mt-auto flex flex-col gap-2.5 rounded-xl border border-line bg-panel p-3.5">
         <div className="flex items-center gap-2 text-[13px] font-semibold">
           <span

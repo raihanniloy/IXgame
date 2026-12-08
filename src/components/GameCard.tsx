@@ -2,13 +2,16 @@ import { Link } from "react-router-dom";
 import type { GameCard as GameCardData } from "../lib/api";
 import CoverImage from "./CoverImage";
 import { Pill } from "./ui";
+import FavoriteButton from "./FavoriteButton";
+import { useIsFavorite } from "../lib/api";
 import { cachedImage, formatBytes } from "../lib/format";
 
 export default function GameCard({ game }: { game: GameCardData }) {
+  const favorite = useIsFavorite(game.id);
   return (
     <Link
       to={`/game/${game.id}`}
-      className="game-card flex min-w-0 flex-col gap-2.5 rounded-xl text-ink no-underline"
+      className="game-card group/card flex min-w-0 flex-col gap-2.5 rounded-xl text-ink no-underline"
     >
       <CoverImage
         src={cachedImage(game.cover_url)}
@@ -21,6 +24,7 @@ export default function GameCard({ game }: { game: GameCardData }) {
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-[linear-gradient(0deg,rgba(7,6,15,0.92)_0%,rgba(7,6,15,0.15)_55%,rgba(7,6,15,0)_100%)]"
         />
+        <FavoriteButton gameId={game.id} favorite={favorite} variant="overlay" className="absolute left-2.5 top-2.5" />
         {game.release_count > 1 && (
           <span className="absolute right-2.5 top-2.5 rounded-md border border-neon-cyan/60 bg-app/75 px-2 py-1 text-[11px] font-bold text-neon-cyan">
             {game.release_count} versions
