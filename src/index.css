@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+@theme {
+  --color-app: #121212;
+  --color-sidebar: #18181b;
+  --color-panel: #1f1f23;
+  --color-line: #2e2e33;
+  --color-accent: #2f80ed;
+  --color-accent-hover: #4a93f5;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--color-app); color: #e4e4e7; font-family: var(--font-sans); }
