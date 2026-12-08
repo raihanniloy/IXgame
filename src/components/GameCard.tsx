@@ -15,6 +15,14 @@ export default function GameCard({ game }: { game: GameCardData }) {
         {formatBytes(game.max_size)}
         {game.release_count > 1 && ` · ${game.release_count} versions`}
       </p>
+      {(game.rating != null || game.genres.length > 0) && (
+        <div className="mt-0.5 flex items-center justify-between gap-2 text-xs">
+          <span className="truncate text-zinc-500">{game.genres[0] ?? ""}</span>
+          {game.rating != null && (
+            <span className="shrink-0 text-amber-300">★ {game.rating.toFixed(1)}</span>
+          )}
+        </div>
+      )}
       {game.repackers.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-1">
           {game.repackers.slice(0, 2).map((r) => (

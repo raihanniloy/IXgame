@@ -4,16 +4,19 @@ import GameCard from "../components/GameCard";
 import {
   useCatalogStatus,
   useGames,
+  useGenres,
   useSyncCatalog,
   type GameSort,
 } from "../lib/api";
 import { formatRelativeTime } from "../lib/format";
+import { useEnrichStore } from "../lib/enrichStore";
 import { useSyncStore } from "../lib/syncStore";
 
 const SORTS: { value: GameSort; label: string }[] = [
   { value: "name", label: "Name A–Z" },
   { value: "newest", label: "Newest" },
   { value: "size", label: "Largest" },
+  { value: "rating", label: "Top rated" },
 ];
 
 function Spinner() {
@@ -26,7 +29,7 @@ export default function Store() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const sortParam = params.get("sort");
-  const sort: GameSort = sortParam === "newest" || sortParam === "size" ? sortParam : "name";
+  const sort: GameSort = sortParam === "newest" || sortParam === "size" || sortParam === "rating" ? sortParam : "name";
 
   const [input, setInput] = useState(q);
   useEffect(() => setInput(q), [q]);
@@ -57,11 +60,25 @@ export default function Store() {
       { replace: true },
     );
 
+  const genre = params.get("genre") || null;
+  const setGenre = (g: string) =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p);
+        if (g) n.set("genre", g);
+        else n.delete("genre");
+        return n;
+      },
+      { replace: true },
+    );
+  const genres = useGenres();
+  const enrich = useEnrichStore((s) => s.progress);
+
   const status = useCatalogStatus();
   const sync = useSyncCatalog();
   const progress = useSyncStore((s) => s.progress);
   const syncing = sync.isPending || !!status.data?.syncing;
-  const games = useGames(q, sort);
+  const games = useGames(q, sort, genre);
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = games;
 
   const items = useMemo(() => games.data?.pages.flatMap((p) => p.items) ?? [], [games.data]);
@@ -106,6 +123,19 @@ export default function Store() {
             </option>
           ))}
         </select>
+        <select
+          value={genre ?? ""}
+          onChange={(e) => setGenre(e.target.value)}
+          className="rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none focus:border-accent"
+        >
+          <option value="">All genres</option>
+          {genre && !(genres.data ?? []).includes(genre) && <option value={genre}>{genre}</option>}
+          {(genres.data ?? []).map((g) => (
+            <option key={g} value={g}>
+              {g}
+            </option>
+          ))}
+        </select>
         <button
           onClick={() => sync.mutate()}
           disabled={syncing}
@@ -123,6 +153,12 @@ export default function Store() {
             : "Never synced"
           : " "}
       </p>
+
+      {enrich && enrich.total > 0 && (
+        <p className="mt-1 text-xs text-zinc-500">
+          Fetching game info… {enrich.done.toLocaleString()} / {enrich.total.toLocaleString()}
+        </p>
+      )}
 
       {syncing && (
         <div className="mt-3">

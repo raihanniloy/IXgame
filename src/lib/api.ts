@@ -4,6 +4,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect } from "react";
 import { useSyncStore, type SyncProgress } from "./syncStore";
 import { useDownloadStore, type DownloadProgress } from "./downloadStore";
+import { useEnrichStore, type EnrichProgress } from "./enrichStore";
 
 export interface DbInfo {
   path: string;
@@ -53,12 +54,14 @@ export interface GameCard {
   max_size: number;
   latest_mtime: number | null;
   repackers: string[];
+  rating: number | null;
+  genres: string[];
 }
 export interface GamePage {
   total: number;
   items: GameCard[];
 }
-export type GameSort = "name" | "newest" | "size";
+export type GameSort = "name" | "newest" | "size" | "rating";
 export type { SyncProgress } from "./syncStore";
 
 export const GAMES_PAGE_SIZE = 60;
@@ -70,7 +73,8 @@ export const listGames = (
   sort: GameSort,
   limit: number,
   offset: number,
-): Promise<GamePage> => invoke("list_games", { query, sort, limit, offset });
+  genre: string | null = null,
+): Promise<GamePage> => invoke("list_games", { query, sort, limit, offset, genre });
 
 export const useCatalogStatus = () =>
   useQuery({ queryKey: ["catalog_status"], queryFn: catalogStatus });
@@ -86,11 +90,12 @@ export const useSyncCatalog = () => {
   });
 };
 
-export const useGames = (query: string, sort: GameSort) =>
+export const useGames = (query: string, sort: GameSort, genre: string | null = null) =>
   useInfiniteQuery({
-    queryKey: ["games", query, sort],
+    queryKey: ["games", query, sort, genre],
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => listGames(query || null, sort, GAMES_PAGE_SIZE, pageParam),
+    queryFn: ({ pageParam }) =>
+      listGames(query || null, sort, GAMES_PAGE_SIZE, pageParam, genre),
     getNextPageParam: (last, pages) => {
       const loaded = pages.reduce((n, p) => n + p.items.length, 0);
       return last.items.length > 0 && loaded < last.total ? loaded : undefined;
@@ -120,6 +125,7 @@ export interface Release {
   folder_url: string;
   files: FileEntry[];
 }
+export type MetadataSource = "steam" | "rawg";
 export interface GameDetail {
   id: number;
   title: string;
@@ -132,12 +138,80 @@ export interface GameDetail {
   metacritic: number | null;
   screenshots: string[];
   enrich_status: string;
+  meta_source: MetadataSource | null;
+  meta_url: string | null;
   releases: Release[];
 }
 
 export const getGame = (id: number): Promise<GameDetail> => invoke("get_game", { id });
 export const useGame = (id: number) =>
   useQuery({ queryKey: ["game", id], queryFn: () => getGame(id), enabled: Number.isFinite(id) });
+
+// ---- Game metadata (Steam / RAWG) ----
+export interface EnrichStatus {
+  source: MetadataSource;
+  has_key: boolean;
+  running: boolean;
+  pending: number;
+  matched: number;
+  not_found: number;
+  manual: number;
+  error: number;
+  total: number;
+  last_error: string | null;
+}
+export interface MetadataCandidate {
+  id: number;
+  name: string;
+  released: string | null;
+  background_image: string | null;
+  rating: number | null;
+}
+
+export const enrichStatus = (): Promise<EnrichStatus> => invoke("enrich_status");
+export const enrichNow = (): Promise<void> => invoke("enrich_now");
+export const retryEnrichment = (v: { includeNotFound: boolean; all?: boolean }): Promise<void> =>
+  invoke("retry_enrichment", { includeNotFound: v.includeNotFound, all: v.all ?? false });
+export const searchMetadata = (query: string): Promise<MetadataCandidate[]> =>
+  invoke("search_metadata", { query });
+export const setMetadataMatch = (gameId: number, sourceId: number | null): Promise<void> =>
+  invoke("set_metadata_match", { gameId, sourceId });
+export const listGenres = (): Promise<string[]> => invoke("list_genres");
+
+export const useEnrichStatus = () =>
+  useQuery({ queryKey: ["enrichStatus"], queryFn: enrichStatus });
+export const useGenres = () => useQuery({ queryKey: ["genres"], queryFn: listGenres });
+export const useSearchMetadata = () => useMutation({ mutationFn: searchMetadata });
+
+export const useSetMetadataMatch = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { gameId: number; sourceId: number | null }) =>
+      setMetadataMatch(v.gameId, v.sourceId),
+    onSuccess: (_d, v) => {
+      qc.invalidateQueries({ queryKey: ["game", v.gameId] });
+      qc.invalidateQueries({ queryKey: ["games"] });
+      qc.invalidateQueries({ queryKey: ["genres"] });
+      qc.invalidateQueries({ queryKey: ["enrichStatus"] });
+    },
+  });
+};
+
+export const useRetryEnrichment = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: retryEnrichment,
+    onSettled: () => qc.invalidateQueries({ queryKey: ["enrichStatus"] }),
+  });
+};
+
+export const useEnrichNow = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: enrichNow,
+    onSettled: () => qc.invalidateQueries({ queryKey: ["enrichStatus"] }),
+  });
+};
 
 export const useCatalogEvents = () => {
   const qc = useQueryClient();
@@ -155,6 +229,27 @@ export const useCatalogEvents = () => {
         qc.invalidateQueries({ queryKey: ["catalog_status"] });
         qc.invalidateQueries({ queryKey: ["games"] });
         qc.invalidateQueries({ queryKey: ["game"] });
+      }),
+    );
+    track(
+      listen<EnrichProgress>("enrich://progress", (e) =>
+        useEnrichStore.getState().setProgress(e.payload),
+      ),
+    );
+    track(
+      listen<{ game_ids: number[] }>("enrich://updated", (e) => {
+        for (const id of e.payload.game_ids) qc.invalidateQueries({ queryKey: ["game", id] });
+        qc.invalidateQueries({ queryKey: ["games"] });
+        qc.invalidateQueries({ queryKey: ["genres"] });
+        qc.invalidateQueries({ queryKey: ["enrichStatus"] });
+      }),
+    );
+    track(
+      listen<EnrichStatus>("enrich://finished", (e) => {
+        useEnrichStore.getState().setProgress(null);
+        qc.setQueryData(["enrichStatus"], e.payload);
+        qc.invalidateQueries({ queryKey: ["games"] });
+        qc.invalidateQueries({ queryKey: ["genres"] });
       }),
     );
     return () => {

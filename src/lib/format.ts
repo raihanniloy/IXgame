@@ -45,3 +45,12 @@ export function formatDuration(secs: number): string {
   if (m > 0) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
   return `${s}s`;
 }
+
+/** Convert a RAWG media URL to a resized variant; other URLs are returned untouched. */
+export function rawgThumb(url: string, width: number): string {
+  const prefix = "https://media.rawg.io/media/";
+  if (!url.startsWith(prefix)) return url;
+  const path = url.slice(prefix.length);
+  if (path.startsWith("resize/")) return url;
+  return `${prefix}resize/${width}/-/${path}`;
+}

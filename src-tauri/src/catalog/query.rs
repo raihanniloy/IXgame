@@ -17,6 +17,8 @@ pub struct GameCard {
     pub max_size: i64,
     pub latest_mtime: Option<i64>,
     pub repackers: Vec<String>,
+    pub rating: Option<f64>,
+    pub genres: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -56,18 +58,23 @@ pub fn list_games(
     sort: &str,
     limit: i64,
     offset: i64,
+    genre: Option<&str>,
 ) -> AppResult<GamePage> {
     let mut args: Vec<Value> = Vec::new();
-    let filter = match query.and_then(fts_query) {
-        Some(q) => {
-            args.push(Value::Text(q));
-            "WHERE g.id IN (SELECT rowid FROM games_fts WHERE games_fts MATCH ?)"
-        }
-        None => "",
-    };
+    let mut conds: Vec<&str> = Vec::new();
+    if let Some(q) = query.and_then(fts_query) {
+        args.push(Value::Text(q));
+        conds.push("g.id IN (SELECT rowid FROM games_fts WHERE games_fts MATCH ?)");
+    }
+    if let Some(gn) = genre.filter(|g| !g.is_empty()) {
+        args.push(Value::Text(gn.to_string()));
+        conds.push("EXISTS (SELECT 1 FROM json_each(coalesce(g.genres, '[]')) WHERE value = ?)");
+    }
+    let filter = if conds.is_empty() { String::new() } else { format!("WHERE {}", conds.join(" AND ")) };
     let order = match sort {
         "newest" => "latest_mtime DESC, g.display_title COLLATE NOCASE",
         "size" => "max_size DESC, g.display_title COLLATE NOCASE",
+        "rating" => "g.rating IS NULL, g.rating DESC, g.display_title COLLATE NOCASE",
         _ => "g.display_title COLLATE NOCASE",
     };
 
@@ -84,7 +91,8 @@ pub fn list_games(
         "SELECT g.id, g.display_title, count(r.id), max(r.total_size) AS max_size, max(r.mtime) AS latest_mtime,
                 group_concat(DISTINCT r.repacker),
                 (SELECT r2.cover_href FROM releases r2 WHERE r2.game_id = g.id AND r2.removed = 0 AND r2.cover_href IS NOT NULL
-                 ORDER BY r2.mtime DESC LIMIT 1)
+                 ORDER BY r2.mtime DESC LIMIT 1),
+                g.rating, g.genres
          FROM games g JOIN releases r ON r.game_id = g.id AND r.removed = 0
          {filter}
          GROUP BY g.id
@@ -106,6 +114,8 @@ pub fn list_games(
                 latest_mtime: r.get(4)?,
                 repackers: repackers.map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default(),
                 cover_url: cover.map(|h| format!("{}{}", base_url.trim_end_matches('/'), h)),
+                rating: r.get(7)?,
+                genres: json_list(r.get(8)?),
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -150,11 +160,26 @@ pub struct GameDetail {
     pub metacritic: Option<i64>,
     pub screenshots: Vec<String>,
     pub enrich_status: String,
+    /// "steam" | "rawg" when matched.
+    pub meta_source: Option<String>,
+    /// Store/info page of the matched game.
+    pub meta_url: Option<String>,
     pub releases: Vec<Release>,
 }
 
 fn json_list(s: Option<String>) -> Vec<String> {
     s.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default()
+}
+
+/// Genres present among live games, sorted.
+pub fn list_genres(conn: &Connection) -> AppResult<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT j.value FROM games g, json_each(coalesce(g.genres, '[]')) j
+         WHERE EXISTS (SELECT 1 FROM releases r WHERE r.game_id = g.id AND r.removed = 0)
+         ORDER BY j.value COLLATE NOCASE",
+    )?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Full game page: metadata + live releases (newest first) + their files.
@@ -164,7 +189,8 @@ pub fn get_game(conn: &Connection, base_url: &str, id: i64) -> AppResult<GameDet
     let url = |h: &str| format!("{base}{h}");
     let mut game = conn
         .query_row(
-            "SELECT id, display_title, background_url, description, genres, released, rating, metacritic, screenshots, enrich_status
+            "SELECT id, display_title, background_url, description, genres, released, rating, metacritic, screenshots, enrich_status,
+                    rawg_id, rawg_slug, meta_source
              FROM games WHERE id = ?1",
             [id],
             |r| {
@@ -180,6 +206,13 @@ pub fn get_game(conn: &Connection, base_url: &str, id: i64) -> AppResult<GameDet
                     metacritic: r.get(7)?,
                     screenshots: json_list(r.get(8)?),
                     enrich_status: r.get(9)?,
+                    meta_url: match (r.get::<_, Option<String>>(12)?, r.get::<_, Option<i64>>(10)?) {
+                        (Some(src), Some(id)) => {
+                            crate::enrich::Source::page_url(&src, id, r.get::<_, Option<String>>(11)?.as_deref())
+                        }
+                        _ => None,
+                    },
+                    meta_source: r.get(12)?,
                     releases: Vec::new(),
                 })
             },
@@ -267,18 +300,18 @@ mod tests {
         crate::catalog::sync::rebuild_fts(&tx).unwrap();
         tx.commit().unwrap();
 
-        let p = list_games(&c, "http://h/", None, "name", 50, 0).unwrap();
+        let p = list_games(&c, "http://h/", None, "name", 50, 0, None).unwrap();
         assert_eq!(p.total, 2);
         assert_eq!(p.items[0].title, "Assassin's Creed");
         let er = &p.items[1];
         assert_eq!((er.release_count, er.max_size), (2, 900));
         assert_eq!(er.cover_url.as_deref(), Some("http://h/b/1/a.jpg"));
 
-        let p = list_games(&c, "http://h", Some("assassins"), "name", 50, 0).unwrap();
+        let p = list_games(&c, "http://h", Some("assassins"), "name", 50, 0, None).unwrap();
         assert_eq!((p.total, p.items.len()), (1, 1));
-        let p = list_games(&c, "http://h", Some("elamigos"), "name", 50, 0).unwrap();
+        let p = list_games(&c, "http://h", Some("elamigos"), "name", 50, 0, None).unwrap();
         assert_eq!(p.items[0].id, 1, "folder names are searchable");
-        let p = list_games(&c, "http://h", None, "newest", 1, 0).unwrap();
+        let p = list_games(&c, "http://h", None, "newest", 1, 0, None).unwrap();
         assert_eq!((p.total, p.items[0].id), (2, 2));
 
         c.execute_batch(
@@ -299,6 +332,14 @@ mod tests {
         assert!(g.genres.is_empty());
         assert!(get_game(&c, "http://h", 3).unwrap().releases.is_empty(), "removed releases hidden");
         assert!(get_game(&c, "http://h", 99).is_err());
+
+        c.execute("UPDATE games SET genres = '[\"RPG\",\"Action\"]', rating = 4.5 WHERE id = 1", []).unwrap();
+        let p = list_games(&c, "http://h", None, "name", 50, 0, Some("RPG")).unwrap();
+        assert_eq!((p.total, p.items[0].id), (1, 1));
+        assert_eq!(p.items[0].genres, ["RPG", "Action"]);
+        let p = list_games(&c, "http://h", None, "rating", 50, 0, None).unwrap();
+        assert_eq!(p.items[0].rating, Some(4.5));
+        assert_eq!(list_genres(&c).unwrap(), ["Action", "RPG"]);
 
         let s = status(&c, false).unwrap();
         assert_eq!((s.games, s.releases, s.last_sync_at), (2, 3, None));

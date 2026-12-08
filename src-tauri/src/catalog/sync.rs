@@ -504,7 +504,7 @@ mod live {
             }
         }
         let c = db.conn().unwrap();
-        let p = crate::catalog::query::list_games(&c, "http://172.16.50.8", Some("elden ring"), "name", 10, 0).unwrap();
+        let p = crate::catalog::query::list_games(&c, "http://172.16.50.8", Some("elden ring"), "name", 10, 0, None).unwrap();
         for g in &p.items {
             println!("{} | {} rel | {} | {:?} | {:?}", g.title, g.release_count, g.max_size, g.repackers, g.cover_url);
         }

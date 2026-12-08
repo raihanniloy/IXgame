@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { openUrl } from "@tauri-apps/plugin-opener";
 import CoverImage from "../components/CoverImage";
 import DownloadDialog from "../components/DownloadDialog";
+import MetadataMatchDialog from "../components/MetadataMatchDialog";
 import {
   openDownloadFolder,
   useDownloads,
@@ -10,7 +11,7 @@ import {
   type FileEntry, type GameDetail as GameDetailData,
   type Release,
 } from "../lib/api";
-import { formatBytes, formatRelativeTime } from "../lib/format";
+import { formatBytes, formatRelativeTime, rawgThumb } from "../lib/format";
 
 function Chip({ children, muted = false }: { children: React.ReactNode; muted?: boolean }) {
   return (
@@ -82,7 +83,7 @@ const KIND_STYLE: Record<FileEntry["kind"], string> = {
 };
 
 function Hero({ game }: { game: GameDetailData }) {
-  const banner = game.background_url ?? game.cover_url;
+  const banner = game.background_url ? rawgThumb(game.background_url, 640) : game.cover_url;
   const hasBg = !!game.background_url;
   const meta: React.ReactNode[] = [];
   if (game.released) meta.push(<span key="y">{game.released.slice(0, 4)}</span>);
@@ -452,13 +453,6 @@ function Details({ game }: { game: GameDetailData }) {
   const hasDesc = !!game.description?.trim();
   const hasShots = game.screenshots.length > 0;
 
-  if (!hasDesc && !hasShots) {
-    return (
-      <p className="text-sm text-zinc-500">
-        More details (description, screenshots) will appear after metadata sync.
-      </p>
-    );
-  }
   return (
     <>
       {hasDesc && (
@@ -476,7 +470,7 @@ function Details({ game }: { game: GameDetailData }) {
             {game.screenshots.map((s, i) => (
               <button key={s} onClick={() => setLightbox(i)} className="shrink-0">
                 <img
-                  src={s}
+                  src={rawgThumb(s, 640)}
                   alt={`Screenshot ${i + 1}`}
                   loading="lazy"
                   className="h-40 rounded-md border border-line object-cover hover:brightness-110"
@@ -489,7 +483,60 @@ function Details({ game }: { game: GameDetailData }) {
       {lightbox != null && (
         <Lightbox shots={game.screenshots} index={lightbox} onChange={setLightbox} onClose={close} />
       )}
+      <InfoSource game={game} />
     </>
+  );
+}
+
+function InfoSource({ game }: { game: GameDetailData }) {
+  const [dialog, setDialog] = useState(false);
+  const status = game.enrich_status;
+  const btn = "text-accent hover:underline";
+  let content: React.ReactNode = null;
+  if (game.meta_url) {
+    content = (
+      <>
+        <button
+          onClick={() => openUrl(game.meta_url!).catch(() => {})}
+          className="hover:text-zinc-300 hover:underline"
+        >
+          {game.meta_source === "rawg" ? "View on RAWG" : "View on Steam"}
+        </button>
+        <span>·</span>
+        <button onClick={() => setDialog(true)} className={btn}>
+          Wrong game?
+        </button>
+      </>
+    );
+  } else if (status === "not_found" || status === "manual") {
+    content = (
+      <>
+        <span>No game info found.</span>
+        <button onClick={() => setDialog(true)} className={btn}>
+          Find game info
+        </button>
+      </>
+    );
+  } else if (status === "pending") {
+    content = <span>Game info pending…</span>;
+  } else if (status === "error") {
+    content = (
+      <>
+        <span>Couldn't fetch game info.</span>
+        <button onClick={() => setDialog(true)} className={btn}>
+          Find game info
+        </button>
+      </>
+    );
+  }
+  if (!content) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+      {content}
+      {dialog && (
+        <MetadataMatchDialog gameId={game.id} title={game.title} onClose={() => setDialog(false)} />
+      )}
+    </div>
   );
 }
 

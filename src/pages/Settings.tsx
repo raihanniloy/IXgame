@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useDbInfo, useSaveSettings, useSettings } from "../lib/api";
+import { useDbInfo, useEnrichNow, useEnrichStatus, useRetryEnrichment, useSaveSettings, useSettings } from "../lib/api";
 
 const DEFAULTS: Record<string, string> = {
   server_base_url: "",
   catalog_root: "",
   download_dir: "",
   max_concurrent_files: "2",
+  metadata_source: "steam",
   rawg_api_key: "",
   sync_interval_hours: "6",
 };
@@ -28,8 +29,12 @@ export default function Settings() {
   const settings = useSettings();
   const db = useDbInfo();
   const save = useSaveSettings();
+  const enrich = useEnrichStatus();
+  const enrichNow = useEnrichNow();
+  const retry = useRetryEnrichment();
   const [form, setForm] = useState<Record<string, string>>(DEFAULTS);
   const [showKey, setShowKey] = useState(false);
+  const [refetchSource, setRefetchSource] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [browseError, setBrowseError] = useState<string | null>(null);
 
@@ -58,7 +63,13 @@ export default function Settings() {
     const changes: Record<string, string> = {};
     for (const k of Object.keys(DEFAULTS)) if (form[k] !== base[k]) changes[k] = form[k];
     setSaved(false);
-    save.mutate(changes, { onSuccess: () => setSaved(true) });
+    const sourceChanged = "metadata_source" in changes;
+    save.mutate(changes, {
+      onSuccess: () => {
+        setSaved(true);
+        setRefetchSource(sourceChanged ? form.metadata_source : null);
+      },
+    });
   };
 
   const err = settings.error ?? save.error;
@@ -86,6 +97,13 @@ export default function Settings() {
         <Field label="Max concurrent files">
           <input type="number" min={1} max={8} className={inputCls} value={form.max_concurrent_files} onChange={(e) => set("max_concurrent_files", e.target.value)} />
         </Field>
+        <Field label="Game info source">
+          <select className={inputCls} value={form.metadata_source} onChange={(e) => set("metadata_source", e.target.value)}>
+            <option value="steam">Steam (no key needed)</option>
+            <option value="rawg">RAWG (needs API key)</option>
+          </select>
+        </Field>
+        {form.metadata_source === "rawg" && (
         <Field
           label="RAWG API key"
           help={<>Get a key at <a className="text-accent hover:underline" href="https://rawg.io/apidocs" target="_blank" rel="noreferrer">rawg.io/apidocs</a>.</>}
@@ -97,6 +115,70 @@ export default function Settings() {
             </button>
           </div>
         </Field>
+        )}
+        <div className="rounded-md border border-line bg-panel p-4 text-sm">
+          <h2 className="mb-2 font-medium text-zinc-300">Game info</h2>
+          {enrich.error && <p className="text-red-400">{String(enrich.error)}</p>}
+          {enrich.data && (
+            <>
+              {!enrich.data.has_key ? (
+                <p className="text-zinc-400">
+                  Add a free RAWG API key above to show descriptions, genres and screenshots.
+                </p>
+              ) : (
+                <p className="text-zinc-400">
+                  matched {enrich.data.matched + enrich.data.manual} · not found {enrich.data.not_found} · pending{" "}
+                  {enrich.data.pending} · errors {enrich.data.error}
+                  {enrich.data.running && <span className="text-zinc-500"> · running…</span>}
+                </p>
+              )}
+              {enrich.data.last_error && (
+                <p className="mt-1 break-words text-xs text-red-400">{enrich.data.last_error}</p>
+              )}
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => enrichNow.mutate()}
+                  disabled={!enrich.data.has_key || enrichNow.isPending}
+                  className="rounded-md border border-line bg-white/5 px-3 py-1.5 text-sm hover:bg-white/10 disabled:opacity-50"
+                >
+                  Fetch now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => retry.mutate({ includeNotFound: true })}
+                  disabled={!enrich.data.has_key || retry.isPending}
+                  className="rounded-md border border-line bg-white/5 px-3 py-1.5 text-sm hover:bg-white/10 disabled:opacity-50"
+                >
+                  Retry not found
+                </button>
+              </div>
+              {(enrichNow.error || retry.error) && (
+                <p className="mt-2 text-xs text-red-400">{String(enrichNow.error ?? retry.error)}</p>
+              )}
+            </>
+          )}
+        </div>
+        {refetchSource && (
+          <div className="flex flex-wrap items-center gap-3 rounded-md border border-line bg-panel p-3 text-sm">
+            <span className="text-zinc-300">
+              Re-fetch info for all games from {refetchSource === "rawg" ? "RAWG" : "Steam"}?
+            </span>
+            <button
+              type="button"
+              disabled={retry.isPending}
+              onClick={() =>
+                retry.mutate({ includeNotFound: true, all: true }, { onSuccess: () => setRefetchSource(null) })
+              }
+              className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            >
+              Re-fetch
+            </button>
+            <button type="button" onClick={() => setRefetchSource(null)} className="text-zinc-500 hover:text-zinc-300">
+              Not now
+            </button>
+          </div>
+        )}
         <Field label="Sync interval (hours)">
           <input type="number" min={1} className={inputCls} value={form.sync_interval_hours} onChange={(e) => set("sync_interval_hours", e.target.value)} />
         </Field>

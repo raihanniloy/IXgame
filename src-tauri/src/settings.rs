@@ -12,6 +12,7 @@ pub const DOWNLOAD_DIR: &str = "download_dir";
 pub const MAX_CONCURRENT_FILES: &str = "max_concurrent_files";
 pub const RAWG_API_KEY: &str = "rawg_api_key";
 pub const SYNC_INTERVAL_HOURS: &str = "sync_interval_hours";
+pub const METADATA_SOURCE: &str = "metadata_source";
 
 pub const KEYS: &[&str] = &[
     SERVER_BASE_URL,
@@ -20,6 +21,7 @@ pub const KEYS: &[&str] = &[
     MAX_CONCURRENT_FILES,
     RAWG_API_KEY,
     SYNC_INTERVAL_HOURS,
+    METADATA_SOURCE,
 ];
 
 /// Defaults; `download_dir` default depends on the OS and is passed in.
@@ -31,6 +33,7 @@ pub fn defaults(download_dir: &str) -> BTreeMap<String, String> {
         (MAX_CONCURRENT_FILES, "2"),
         (RAWG_API_KEY, ""),
         (SYNC_INTERVAL_HOURS, "6"),
+        (METADATA_SOURCE, "steam"),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -75,6 +78,11 @@ pub fn validate(key: &str, value: &str) -> AppResult<()> {
             _ => return bad("must be a number 1-720"),
         },
         RAWG_API_KEY => {}
+        METADATA_SOURCE => {
+            if !matches!(value, "steam" | "rawg") {
+                return bad("must be 'steam' or 'rawg'");
+            }
+        }
         _ => return Err(AppError::Invalid(format!("unknown setting '{key}'"))),
     }
     Ok(())
@@ -113,5 +121,7 @@ mod tests {
         assert!(set(&c, SERVER_BASE_URL, "ftp://x").is_err());
         assert!(set(&c, CATALOG_ROOT, "no-slash").is_err());
         assert!(set(&c, "nope", "x").is_err());
+        assert!(set(&c, METADATA_SOURCE, "igdb").is_err());
+        assert_eq!(get_all(&c, "/d").unwrap()[METADATA_SOURCE], "steam");
     }
 }

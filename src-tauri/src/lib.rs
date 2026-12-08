@@ -2,6 +2,7 @@ pub mod catalog;
 mod commands;
 pub mod db;
 pub mod download;
+pub mod enrich;
 pub mod error;
 pub mod h5ai;
 pub mod settings;
@@ -13,6 +14,19 @@ pub struct AppState {
     pub default_download_dir: String,
     pub sync_lock: tokio::sync::Mutex<()>,
     pub downloads: std::sync::Arc<download::manager::Manager>,
+    pub enricher: std::sync::Arc<enrich::worker::Enricher>,
+}
+
+fn enrich_emitter(app: tauri::AppHandle) -> enrich::worker::Emit {
+    use enrich::worker::Event;
+    use tauri::Emitter;
+    std::sync::Arc::new(move |ev| {
+        let _ = match ev {
+            Event::Progress(p) => app.emit("enrich://progress", p),
+            Event::Updated(ids) => app.emit("enrich://updated", serde_json::json!({ "game_ids": ids })),
+            Event::Finished(s) => app.emit("enrich://finished", s),
+        };
+    })
 }
 
 /// Forward download events to the UI (and a desktop notification on completion).
@@ -79,7 +93,14 @@ pub fn run() {
                 download_emitter(app.handle().clone()),
             )?;
             tauri::async_runtime::spawn(downloads.clone().run_worker());
-            app.manage(AppState { db, default_download_dir, sync_lock: Default::default(), downloads });
+            let enricher = enrich::worker::Enricher::new(
+                db.pool.clone(),
+                default_download_dir.clone(),
+                enrich_emitter(app.handle().clone()),
+            );
+            tauri::async_runtime::spawn(enricher.clone().run_worker());
+            enricher.wake(); // pick up anything pending from last run
+            app.manage(AppState { db, default_download_dir, sync_lock: Default::default(), downloads, enricher });
             auto_sync(app.handle().clone());
             Ok(())
         })
@@ -99,6 +120,12 @@ pub fn run() {
             commands::cancel_download,
             commands::remove_download,
             commands::open_download_folder,
+            commands::enrich_status,
+            commands::enrich_now,
+            commands::retry_enrichment,
+            commands::search_metadata,
+            commands::set_metadata_match,
+            commands::list_genres,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

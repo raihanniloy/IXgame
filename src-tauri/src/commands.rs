@@ -12,7 +12,11 @@ pub fn get_settings(state: State<'_, AppState>) -> AppResult<BTreeMap<String, St
 
 #[tauri::command]
 pub fn set_setting(state: State<'_, AppState>, key: String, value: String) -> AppResult<()> {
-    settings::set(&*state.db.conn()?, &key, &value)
+    settings::set(&*state.db.conn()?, &key, &value)?;
+    if key == settings::RAWG_API_KEY || key == settings::METADATA_SOURCE {
+        state.enricher.wake();
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -50,6 +54,7 @@ pub async fn run_sync(app: &AppHandle, state: &AppState) -> AppResult<sync::Sync
     };
     let report = sync::run(state.db.pool.clone(), base, root, &progress).await?;
     let _ = app.emit("catalog://updated", &report);
+    state.enricher.wake();
     Ok(report)
 }
 
@@ -70,6 +75,7 @@ pub fn list_games(
     sort: Option<String>,
     limit: Option<i64>,
     offset: Option<i64>,
+    genre: Option<String>,
 ) -> AppResult<query::GamePage> {
     let conn = state.db.conn()?;
     let cfg = settings::get_all(&*conn, &state.default_download_dir)?;
@@ -80,6 +86,7 @@ pub fn list_games(
         sort.as_deref().unwrap_or("name"),
         limit.unwrap_or(60),
         offset.unwrap_or(0),
+        genre.as_deref(),
     )
 }
 
@@ -139,4 +146,41 @@ pub fn open_download_folder(app: AppHandle, state: State<'_, AppState>, id: i64)
     app.opener()
         .open_path(dir.display().to_string(), None::<&str>)
         .map_err(|e| crate::error::AppError::Invalid(format!("cannot open folder: {e}")))
+}
+
+// ---------------------------------------------------------------- metadata (RAWG)
+
+use crate::enrich::{source::Candidate, worker::{self as enrich_worker, EnrichStatus}};
+
+#[tauri::command]
+pub fn enrich_status(state: State<'_, AppState>) -> AppResult<EnrichStatus> {
+    state.enricher.status()
+}
+
+#[tauri::command]
+pub fn enrich_now(state: State<'_, AppState>) -> AppResult<()> {
+    state.enricher.wake();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn retry_enrichment(state: State<'_, AppState>, include_not_found: bool, all: Option<bool>) -> AppResult<()> {
+    enrich_worker::retry(&*state.db.conn()?, include_not_found, all.unwrap_or(false))?;
+    state.enricher.wake();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn search_metadata(state: State<'_, AppState>, query: String) -> AppResult<Vec<Candidate>> {
+    state.enricher.search(&query).await
+}
+
+#[tauri::command]
+pub async fn set_metadata_match(state: State<'_, AppState>, game_id: i64, source_id: Option<i64>) -> AppResult<()> {
+    state.enricher.set_match(game_id, source_id).await
+}
+
+#[tauri::command]
+pub fn list_genres(state: State<'_, AppState>) -> AppResult<Vec<String>> {
+    query::list_genres(&*state.db.conn()?)
 }

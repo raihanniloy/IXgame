@@ -1,5 +1,6 @@
 import { NavLink } from "react-router-dom";
-import { useDownloads } from "../lib/api";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { useDownloads, useEnrichStatus } from "../lib/api";
 
 const links = [
   { to: "/", label: "Store" },
@@ -9,6 +10,7 @@ const links = [
 
 export default function Sidebar() {
   const downloads = useDownloads();
+  const rawg = useEnrichStatus().data?.source === "rawg";
   const running = (downloads.data ?? []).filter(
     (d) => d.status === "active" || d.status === "queued",
   ).length;
@@ -42,6 +44,14 @@ export default function Sidebar() {
           </NavLink>
         ))}
       </nav>
+      <div className="mt-auto px-5 py-4 text-[11px] text-zinc-600">
+        <button
+          onClick={() => openUrl(rawg ? "https://rawg.io" : "https://store.steampowered.com").catch(() => {})}
+          className="hover:text-zinc-400 hover:underline"
+        >
+          Game data from {rawg ? "RAWG" : "Steam"}
+        </button>
+      </div>
     </aside>
   );
 }
