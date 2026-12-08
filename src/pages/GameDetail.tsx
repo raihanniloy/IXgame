@@ -2,7 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import CoverImage from "../components/CoverImage";
-import { useGame, type FileEntry, type GameDetail as GameDetailData, type Release } from "../lib/api";
+import DownloadDialog from "../components/DownloadDialog";
+import {
+  openDownloadFolder,
+  useDownloads,
+  useGame,
+  type FileEntry, type GameDetail as GameDetailData,
+  type Release,
+} from "../lib/api";
 import { formatBytes, formatRelativeTime } from "../lib/format";
 
 function Chip({ children, muted = false }: { children: React.ReactNode; muted?: boolean }) {
@@ -198,10 +205,14 @@ function ReleasePicker({
   );
 }
 
-function ReleasePanel({ release }: { release: Release }) {
+function ReleasePanel({ release, title }: { release: Release; title: string }) {
   const [copied, setCopied] = useState(false);
   const [showImages, setShowImages] = useState(false);
   const [openErr, setOpenErr] = useState<string | null>(null);
+  const [dialog, setDialog] = useState(false);
+  const [toast, setToast] = useState(false);
+  const downloads = useDownloads();
+  const existing = (downloads.data ?? []).find((d) => d.release_id === release.id);
 
   const images = release.files.filter((f) => f.kind === "image").length;
   const files = showImages ? release.files : release.files.filter((f) => f.kind !== "image");
@@ -227,13 +238,41 @@ function ReleasePanel({ release }: { release: Release }) {
   return (
     <div className="rounded-lg border border-line bg-panel p-5">
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          disabled
-          title="Downloads arrive in M4"
-          className="rounded-md bg-accent px-6 py-3 text-sm font-semibold text-white opacity-60 disabled:cursor-not-allowed"
-        >
-          Download · {formatBytes(release.total_size)}
-        </button>
+        {existing &&
+        (existing.status === "queued" || existing.status === "active" || existing.status === "paused") ? (
+          <Link
+            to="/downloads"
+            className="rounded-md bg-white/10 px-6 py-3 text-sm font-semibold text-white hover:bg-white/15"
+          >
+            {existing.status === "active"
+              ? `Downloading ${
+                  existing.bytes_total > 0
+                    ? Math.floor((existing.bytes_done / existing.bytes_total) * 100)
+                    : 0
+                }%`
+              : existing.status === "queued"
+                ? "Queued"
+                : "Paused"}
+          </Link>
+        ) : existing?.status === "completed" ? (
+          <div className="flex items-center gap-3 rounded-md bg-green-600/15 px-4 py-3 text-sm font-semibold text-green-300">
+            Downloaded ✓
+            <span className="text-zinc-500">·</span>
+            <button
+              onClick={() => openDownloadFolder(existing.id).catch((e) => setOpenErr(String(e)))}
+              className="hover:underline"
+            >
+              Open folder
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => setDialog(true)}
+            className="rounded-md bg-accent px-6 py-3 text-sm font-semibold text-white hover:bg-accent-hover"
+          >
+            Download · {formatBytes(release.total_size)}
+          </button>
+        )}
         <button
           onClick={open}
           className="rounded-md border border-line bg-white/5 px-4 py-3 text-sm text-zinc-200 hover:bg-white/10"
@@ -248,6 +287,29 @@ function ReleasePanel({ release }: { release: Release }) {
         </button>
       </div>
       {openErr && <p className="mt-2 text-xs text-red-400">{openErr}</p>}
+      {toast && (
+        <div className="mt-3 inline-flex items-center gap-3 rounded-md border border-line bg-white/5 px-3 py-2 text-xs text-zinc-200">
+          Added to downloads
+          <Link to="/downloads" className="text-accent hover:underline">
+            View
+          </Link>
+          <button onClick={() => setToast(false)} aria-label="Dismiss" className="text-zinc-500 hover:text-zinc-300">
+            ✕
+          </button>
+        </div>
+      )}
+      {dialog && (
+        <DownloadDialog
+          release={release}
+          title={title}
+          onClose={() => setDialog(false)}
+          onStarted={() => {
+            setDialog(false);
+            setToast(true);
+            setTimeout(() => setToast(false), 6000);
+          }}
+        />
+      )}
       <p className="mt-3 break-all text-xs text-zinc-500">{release.folder_name}</p>
 
       <div className="mt-5 flex items-center justify-between">
@@ -486,7 +548,7 @@ export default function GameDetail() {
             )}
             <section>
               <h2 className="mb-3 text-lg font-semibold text-zinc-100">{releaseLabel(selected)}</h2>
-              <ReleasePanel key={selected.id} release={selected} />
+              <ReleasePanel key={selected.id} release={selected} title={data.title} />
             </section>
           </>
         )}

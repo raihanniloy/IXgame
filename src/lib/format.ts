@@ -32,3 +32,16 @@ export function formatRelativeTime(ms: number, now: number = Date.now()): string
   const n = Math.max(1, Math.floor(s / div));
   return `${n} ${label}${n === 1 ? "" : "s"} ago`;
 }
+
+export function formatSpeed(bps: number): string {
+  return `${formatBytes(bps)}/s`;
+}
+
+export function formatDuration(secs: number): string {
+  const s = Math.max(0, Math.round(secs));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m > 0) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+  return `${s}s`;
+}

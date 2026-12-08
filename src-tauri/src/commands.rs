@@ -89,3 +89,54 @@ pub fn get_game(state: State<'_, AppState>, id: i64) -> AppResult<query::GameDet
     let cfg = settings::get_all(&*conn, &state.default_download_dir)?;
     query::get_game(&*conn, &cfg[settings::SERVER_BASE_URL], id)
 }
+
+// ---------------------------------------------------------------- downloads
+
+use crate::download::{manager::Plan, store::DownloadInfo};
+
+#[tauri::command]
+pub fn list_downloads(state: State<'_, AppState>) -> AppResult<Vec<DownloadInfo>> {
+    state.downloads.list()
+}
+
+#[tauri::command]
+pub fn download_plan(state: State<'_, AppState>, release_id: i64, dest_dir: Option<String>) -> AppResult<Plan> {
+    state.downloads.plan(release_id, dest_dir)
+}
+
+#[tauri::command]
+pub fn start_download(state: State<'_, AppState>, release_id: i64, dest_dir: Option<String>) -> AppResult<DownloadInfo> {
+    state.downloads.start(release_id, dest_dir)
+}
+
+#[tauri::command]
+pub fn pause_download(state: State<'_, AppState>, id: i64) -> AppResult<()> {
+    state.downloads.pause(id)
+}
+
+#[tauri::command]
+pub fn resume_download(state: State<'_, AppState>, id: i64) -> AppResult<()> {
+    state.downloads.resume(id)
+}
+
+#[tauri::command]
+pub async fn cancel_download(state: State<'_, AppState>, id: i64, delete_files: bool) -> AppResult<()> {
+    state.downloads.cancel(id, delete_files).await
+}
+
+#[tauri::command]
+pub fn remove_download(state: State<'_, AppState>, id: i64) -> AppResult<()> {
+    state.downloads.remove(id)
+}
+
+#[tauri::command]
+pub fn open_download_folder(app: AppHandle, state: State<'_, AppState>, id: i64) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = state.downloads.folder(id)?;
+    if !dir.exists() {
+        return Err(crate::error::AppError::Invalid(format!("folder not found: {}", dir.display())));
+    }
+    app.opener()
+        .open_path(dir.display().to_string(), None::<&str>)
+        .map_err(|e| crate::error::AppError::Invalid(format!("cannot open folder: {e}")))
+}

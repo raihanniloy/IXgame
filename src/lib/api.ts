@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useSyncStore, type SyncProgress } from "./syncStore";
+import { useDownloadStore, type DownloadProgress } from "./downloadStore";
 
 export interface DbInfo {
   path: string;
@@ -155,6 +156,106 @@ export const useCatalogEvents = () => {
         qc.invalidateQueries({ queryKey: ["games"] });
         qc.invalidateQueries({ queryKey: ["game"] });
       }),
+    );
+    return () => {
+      disposed = true;
+      unlisten.forEach((fn) => fn());
+    };
+  }, [qc]);
+};
+
+// ---- Downloads ----
+export type DownloadStatus = "queued" | "active" | "paused" | "completed" | "failed" | "cancelled";
+export interface DownloadInfo {
+  id: number;
+  release_id: number;
+  game_id: number | null;
+  title: string;
+  folder_name: string;
+  cover_url: string | null;
+  dest_dir: string;
+  status: DownloadStatus;
+  bytes_total: number;
+  bytes_done: number;
+  file_count: number;
+  files_done: number;
+  created_at: number;
+  finished_at: number | null;
+  error: string | null;
+}
+export interface DownloadPlan {
+  dest_dir: string;
+  free_bytes: number | null;
+  needed_bytes: number;
+}
+
+export const listDownloads = (): Promise<DownloadInfo[]> => invoke("list_downloads");
+export const downloadPlan = (releaseId: number, destDir: string | null): Promise<DownloadPlan> =>
+  invoke("download_plan", { releaseId, destDir });
+export const startDownload = (releaseId: number, destDir: string | null): Promise<DownloadInfo> =>
+  invoke("start_download", { releaseId, destDir });
+export const openDownloadFolder = (id: number): Promise<void> => invoke("open_download_folder", { id });
+
+export const useDownloads = () => useQuery({ queryKey: ["downloads"], queryFn: listDownloads });
+
+export const useDownloadPlan = (releaseId: number, destDir: string | null, enabled: boolean) =>
+  useQuery({
+    queryKey: ["download_plan", releaseId, destDir],
+    queryFn: () => downloadPlan(releaseId, destDir),
+    enabled,
+    gcTime: 0,
+    retry: false,
+  });
+
+export const useStartDownload = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { releaseId: number; destDir: string | null }) =>
+      startDownload(v.releaseId, v.destDir),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["downloads"] }),
+  });
+};
+
+export const useDownloadAction = (kind: "pause" | "resume" | "remove") => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number): Promise<void> => invoke(`${kind}_download`, { id }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["downloads"] }),
+  });
+};
+export const usePauseDownload = () => useDownloadAction("pause");
+export const useResumeDownload = () => useDownloadAction("resume");
+export const useRemoveDownload = () => useDownloadAction("remove");
+
+export const useCancelDownload = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: number; deleteFiles: boolean }): Promise<void> =>
+      invoke("cancel_download", v),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["downloads"] }),
+  });
+};
+
+export const useDownloadEvents = () => {
+  const qc = useQueryClient();
+  useEffect(() => {
+    let disposed = false;
+    const unlisten: UnlistenFn[] = [];
+    const track = (p: Promise<UnlistenFn>) =>
+      p.then((fn) => (disposed ? fn() : unlisten.push(fn))).catch(() => {});
+    track(
+      listen<DownloadProgress>("download://progress", (e) =>
+        useDownloadStore.getState().setProgress(e.payload),
+      ),
+    );
+    track(
+      listen<{ id: number; status: DownloadStatus; error: string | null }>(
+        "download://changed",
+        (e) => {
+          if (e.payload.status !== "active") useDownloadStore.getState().drop(e.payload.id);
+          qc.invalidateQueries({ queryKey: ["downloads"] });
+        },
+      ),
     );
     return () => {
       disposed = true;

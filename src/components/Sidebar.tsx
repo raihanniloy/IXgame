@@ -1,4 +1,5 @@
 import { NavLink } from "react-router-dom";
+import { useDownloads } from "../lib/api";
 
 const links = [
   { to: "/", label: "Store" },
@@ -7,6 +8,10 @@ const links = [
 ];
 
 export default function Sidebar() {
+  const downloads = useDownloads();
+  const running = (downloads.data ?? []).filter(
+    (d) => d.status === "active" || d.status === "queued",
+  ).length;
   return (
     <aside className="fixed inset-y-0 left-0 flex w-56 flex-col border-r border-line bg-sidebar">
       <div className="px-5 py-6 text-xl font-bold tracking-tight">
@@ -26,7 +31,14 @@ export default function Sidebar() {
               }`
             }
           >
-            {l.label}
+            <span className="flex items-center justify-between">
+              {l.label}
+              {l.to === "/downloads" && running > 0 && (
+                <span className="rounded-full bg-accent px-1.5 text-[11px] font-semibold leading-5 text-white">
+                  {running}
+                </span>
+              )}
+            </span>
           </NavLink>
         ))}
       </nav>

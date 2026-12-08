@@ -1,6 +1,7 @@
 pub mod catalog;
 mod commands;
 pub mod db;
+pub mod download;
 pub mod error;
 pub mod h5ai;
 pub mod settings;
@@ -11,6 +12,25 @@ pub struct AppState {
     pub db: db::Db,
     pub default_download_dir: String,
     pub sync_lock: tokio::sync::Mutex<()>,
+    pub downloads: std::sync::Arc<download::manager::Manager>,
+}
+
+/// Forward download events to the UI (and a desktop notification on completion).
+fn download_emitter(app: tauri::AppHandle) -> download::manager::Emit {
+    use download::manager::Event;
+    use tauri::Emitter;
+    use tauri_plugin_notification::NotificationExt;
+    std::sync::Arc::new(move |ev| match ev {
+        Event::Progress(p) => {
+            let _ = app.emit("download://progress", p);
+        }
+        Event::Changed(c) => {
+            let _ = app.emit("download://changed", c);
+        }
+        Event::Completed { title, .. } => {
+            let _ = app.notification().builder().title("Download complete").body(format!("{title} is ready to install")).show();
+        }
+    })
 }
 
 /// Sync on startup when the catalogue is older than the configured interval.
@@ -42,6 +62,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let paths = app.path();
             let db_path = paths.app_data_dir()?.join("ixgame.sqlite3");
@@ -52,7 +73,13 @@ pub fn run() {
                 .display()
                 .to_string();
             let db = db::Db::open(&db_path)?;
-            app.manage(AppState { db, default_download_dir, sync_lock: Default::default() });
+            let downloads = download::manager::Manager::new(
+                db.pool.clone(),
+                default_download_dir.clone(),
+                download_emitter(app.handle().clone()),
+            )?;
+            tauri::async_runtime::spawn(downloads.clone().run_worker());
+            app.manage(AppState { db, default_download_dir, sync_lock: Default::default(), downloads });
             auto_sync(app.handle().clone());
             Ok(())
         })
@@ -64,6 +91,14 @@ pub fn run() {
             commands::catalog_status,
             commands::list_games,
             commands::get_game,
+            commands::list_downloads,
+            commands::download_plan,
+            commands::start_download,
+            commands::pause_download,
+            commands::resume_download,
+            commands::cancel_download,
+            commands::remove_download,
+            commands::open_download_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

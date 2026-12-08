@@ -4,10 +4,11 @@ import Store from "./pages/Store";
 import Downloads from "./pages/Downloads";
 import Settings from "./pages/Settings";
 import GameDetail from "./pages/GameDetail";
-import { useCatalogEvents } from "./lib/api";
+import { useCatalogEvents, useDownloadEvents } from "./lib/api";
 
 export default function App() {
   useCatalogEvents();
+  useDownloadEvents();
   return (
     <div className="flex h-full bg-app text-zinc-200">
       <Sidebar />
