@@ -45,6 +45,8 @@ export interface CatalogStatus {
   games: number;
   releases: number;
   syncing: boolean;
+  last_sync_error: string | null;
+  last_sync_attempt_at: number | null;
 }
 export interface GameCard {
   id: number;
@@ -232,6 +234,12 @@ export const useCatalogEvents = () => {
       }),
     );
     track(
+      listen<{ error: string }>("sync://failed", () => {
+        useSyncStore.getState().setProgress(null);
+        qc.invalidateQueries({ queryKey: ["catalog_status"] });
+      }),
+    );
+    track(
       listen<EnrichProgress>("enrich://progress", (e) =>
         useEnrichStore.getState().setProgress(e.payload),
       ),
@@ -357,4 +365,16 @@ export const useDownloadEvents = () => {
       unlisten.forEach((fn) => fn());
     };
   }, [qc]);
+};
+
+export const imageCacheInfo = (): Promise<{ bytes: number; files: number }> => invoke("image_cache_info");
+export const appInfo = (): Promise<{ version: string; data_dir: string }> => invoke("app_info");
+export const useImageCacheInfo = () => useQuery({ queryKey: ["image_cache"], queryFn: imageCacheInfo });
+export const useAppInfo = () => useQuery({ queryKey: ["app_info"], queryFn: appInfo });
+export const useClearImageCache = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => invoke<void>("clear_image_cache"),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["image_cache"] }),
+  });
 };

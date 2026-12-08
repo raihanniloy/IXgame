@@ -52,10 +52,24 @@ pub async fn run_sync(app: &AppHandle, state: &AppState) -> AppResult<sync::Sync
     let progress = move |p: sync::Progress| {
         let _ = emitter.emit("sync://progress", p);
     };
-    let report = sync::run(state.db.pool.clone(), base, root, &progress).await?;
-    let _ = app.emit("catalog://updated", &report);
-    state.enricher.wake();
-    Ok(report)
+    let result = sync::run(state.db.pool.clone(), base, root, &progress).await;
+    {
+        let conn = state.db.conn()?;
+        db::meta_set(&*conn, sync::META_LAST_ATTEMPT, &crate::download::store::now_ms().to_string())?;
+        let err = result.as_ref().err().map(|e| e.to_string()).unwrap_or_default();
+        db::meta_set(&*conn, sync::META_LAST_ERROR, &err)?;
+    }
+    match result {
+        Ok(report) => {
+            let _ = app.emit("catalog://updated", &report);
+            state.enricher.wake();
+            Ok(report)
+        }
+        Err(e) => {
+            let _ = app.emit("sync://failed", serde_json::json!({ "error": e.to_string() }));
+            Err(e)
+        }
+    }
 }
 
 #[tauri::command]
@@ -183,4 +197,30 @@ pub async fn set_metadata_match(state: State<'_, AppState>, game_id: i64, source
 #[tauri::command]
 pub fn list_genres(state: State<'_, AppState>) -> AppResult<Vec<String>> {
     query::list_genres(&*state.db.conn()?)
+}
+
+// ---------------------------------------------------------------- app / storage
+
+#[tauri::command]
+pub fn image_cache_info(state: State<'_, AppState>) -> crate::imgcache::CacheInfo {
+    state.images.info()
+}
+
+#[tauri::command]
+pub fn clear_image_cache(state: State<'_, AppState>) -> AppResult<()> {
+    Ok(state.images.clear()?)
+}
+
+#[derive(Serialize)]
+pub struct AppInfo {
+    version: String,
+    data_dir: String,
+}
+
+#[tauri::command]
+pub fn app_info(app: AppHandle, state: State<'_, AppState>) -> AppInfo {
+    AppInfo {
+        version: app.package_info().version.to_string(),
+        data_dir: state.db.path.parent().map(|p| p.display().to_string()).unwrap_or_default(),
+    }
 }

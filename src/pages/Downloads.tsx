@@ -12,7 +12,7 @@ import {
   type DownloadStatus,
 } from "../lib/api";
 import { useDownloadStore } from "../lib/downloadStore";
-import { formatBytes, formatDuration, formatSpeed } from "../lib/format";
+import { cachedImage, formatBytes, formatDuration, formatSpeed } from "../lib/format";
 
 const BADGE: Record<DownloadStatus, string> = {
   queued: "bg-zinc-500/20 text-zinc-300",
@@ -130,7 +130,7 @@ function Row({ d, onCancel }: { d: DownloadInfo; onCancel: (d: DownloadInfo) => 
 
   return (
     <div className="flex gap-4 rounded-lg border border-line bg-panel p-4">
-      <CoverImage src={d.cover_url} title={d.title} className="w-14 shrink-0 self-start" textClass="text-lg" />
+      <CoverImage src={cachedImage(d.cover_url)} title={d.title} className="w-14 shrink-0 self-start" textClass="text-lg" />
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

@@ -5,6 +5,7 @@ import {
   useCatalogStatus,
   useGames,
   useGenres,
+  useSettings,
   useSyncCatalog,
   type GameSort,
 } from "../lib/api";
@@ -75,6 +76,7 @@ export default function Store() {
   const enrich = useEnrichStore((s) => s.progress);
 
   const status = useCatalogStatus();
+  const baseUrl = useSettings().data?.server_base_url ?? "";
   const sync = useSyncCatalog();
   const progress = useSyncStore((s) => s.progress);
   const syncing = sync.isPending || !!status.data?.syncing;
@@ -98,6 +100,9 @@ export default function Store() {
     return () => io.disconnect();
   }, [fetchNextPage, hasNextPage, isFetchingNextPage, items.length]);
 
+  const [dismissedAt, setDismissedAt] = useState<number | null>(null);
+  const lastErr = status.data?.last_sync_error ?? null;
+  const showBanner = !!lastErr && dismissedAt !== (status.data?.last_sync_attempt_at ?? 0) && !neverSyncedRaw(status.data);
   const neverSynced = status.data != null && status.data.last_sync_at == null && status.data.games === 0;
   const pct = progress && progress.total > 0 ? Math.min(100, (progress.done / progress.total) * 100) : null;
 
@@ -106,6 +111,7 @@ export default function Store() {
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="mr-2 text-2xl font-semibold">Store</h1>
         <input
+          id="store-search"
           type="search"
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -146,6 +152,28 @@ export default function Store() {
         </button>
       </header>
 
+      {showBanner && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-200">
+          <span className="min-w-0 flex-1 break-words">
+            Couldn't reach the game server — showing the saved catalogue. {lastErr}
+          </span>
+          <button
+            onClick={() => sync.mutate()}
+            disabled={syncing}
+            className="rounded-md border border-amber-500/40 px-3 py-1 hover:bg-amber-500/20 disabled:opacity-50"
+          >
+            Try again
+          </button>
+          <button
+            onClick={() => setDismissedAt(status.data?.last_sync_attempt_at ?? 0)}
+            aria-label="Dismiss"
+            className="text-amber-300/70 hover:text-amber-100"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       <p className="mt-3 text-xs text-zinc-500">
         {status.data
           ? status.data.last_sync_at != null
@@ -171,7 +199,9 @@ export default function Store() {
           <p className="mt-1 text-xs text-zinc-400">{progress?.stage ?? "Starting sync…"}</p>
         </div>
       )}
-      {sync.error && !syncing && <p className="mt-3 text-sm text-red-400">{String(sync.error)}</p>}
+      {sync.error && !syncing && (
+        <p className="mt-3 text-sm text-red-400">Sync failed: {String(sync.error)}</p>
+      )}
 
       {games.error ? (
         <p className="mt-16 text-center text-red-400">{String(games.error)}</p>
@@ -183,6 +213,12 @@ export default function Store() {
         ) : neverSynced ? (
           <div className="mt-24 flex flex-col items-center gap-4 text-center">
             <p className="text-lg text-zinc-400">Your catalogue is empty</p>
+            {lastErr && (
+              <p className="max-w-md text-sm text-zinc-500">
+                Couldn't reach the game server{baseUrl ? ` at ${baseUrl}` : ""}. It must be reachable on the ISP
+                network — check your connection, then try again. <span className="text-red-400">{lastErr}</span>
+              </p>
+            )}
             <button
               onClick={() => sync.mutate()}
               disabled={syncing}
@@ -211,4 +247,8 @@ export default function Store() {
       )}
     </div>
   );
+}
+
+function neverSyncedRaw(s: { last_sync_at: number | null; games: number } | undefined) {
+  return !!s && s.last_sync_at == null && s.games === 0;
 }

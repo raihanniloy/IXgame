@@ -30,6 +30,8 @@ pub struct GamePage {
 #[derive(Debug, Serialize)]
 pub struct CatalogStatus {
     pub last_sync_at: Option<i64>,
+    pub last_sync_attempt_at: Option<i64>,
+    pub last_sync_error: Option<String>,
     pub games: i64,
     pub releases: i64,
     pub syncing: bool,
@@ -48,7 +50,14 @@ pub fn status(conn: &Connection, syncing: bool) -> AppResult<CatalogStatus> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    Ok(CatalogStatus { last_sync_at, games, releases, syncing })
+    Ok(CatalogStatus {
+        last_sync_at,
+        last_sync_attempt_at: db::meta_get(conn, crate::catalog::sync::META_LAST_ATTEMPT)?.and_then(|v| v.parse().ok()),
+        last_sync_error: db::meta_get(conn, crate::catalog::sync::META_LAST_ERROR)?.filter(|e| !e.is_empty()),
+        games,
+        releases,
+        syncing,
+    })
 }
 
 pub fn list_games(

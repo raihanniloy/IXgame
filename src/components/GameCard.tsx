@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import type { GameCard as GameCardData } from "../lib/api";
 import CoverImage from "./CoverImage";
-import { formatBytes } from "../lib/format";
+import { cachedImage, formatBytes } from "../lib/format";
 
 export default function GameCard({ game }: { game: GameCardData }) {
   return (
@@ -9,7 +9,7 @@ export default function GameCard({ game }: { game: GameCardData }) {
       to={`/game/${game.id}`}
       className="group block transition duration-150 hover:-translate-y-1 hover:brightness-110"
     >
-      <CoverImage src={game.cover_url} title={game.title} />
+      <CoverImage src={cachedImage(game.cover_url)} title={game.title} />
       <h3 className="mt-2 line-clamp-2 text-sm font-medium text-zinc-100">{game.title}</h3>
       <p className="mt-0.5 text-xs text-zinc-500">
         {formatBytes(game.max_size)}

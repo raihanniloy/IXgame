@@ -1,3 +1,8 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
+
+export const cachedImage = (url: string | null | undefined) =>
+  url ? convertFileSrc(url, "ixgimg") : null;
+
 export function formatBytes(bytes: number): string {
   if (!bytes || bytes < 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];

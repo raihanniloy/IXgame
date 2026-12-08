@@ -11,7 +11,7 @@ import {
   type FileEntry, type GameDetail as GameDetailData,
   type Release,
 } from "../lib/api";
-import { formatBytes, formatRelativeTime, rawgThumb } from "../lib/format";
+import { cachedImage, formatBytes, formatRelativeTime, rawgThumb } from "../lib/format";
 
 function Chip({ children, muted = false }: { children: React.ReactNode; muted?: boolean }) {
   return (
@@ -83,7 +83,7 @@ const KIND_STYLE: Record<FileEntry["kind"], string> = {
 };
 
 function Hero({ game }: { game: GameDetailData }) {
-  const banner = game.background_url ? rawgThumb(game.background_url, 640) : game.cover_url;
+  const banner = game.background_url ? rawgThumb(game.background_url, 640) : cachedImage(game.cover_url);
   const hasBg = !!game.background_url;
   const meta: React.ReactNode[] = [];
   if (game.released) meta.push(<span key="y">{game.released.slice(0, 4)}</span>);
@@ -120,7 +120,7 @@ function Hero({ game }: { game: GameDetailData }) {
         <BackButton />
         <div className="mt-6 flex flex-wrap gap-8">
           <div className="w-52 shrink-0 shadow-2xl shadow-black/60">
-            <CoverImage src={game.cover_url} title={game.title} textClass="text-6xl" />
+            <CoverImage src={cachedImage(game.cover_url)} title={game.title} textClass="text-6xl" />
           </div>
           <div className="min-w-0 flex-1 self-end">
             <h1 className="text-4xl font-bold leading-tight text-white">{game.title}</h1>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useDbInfo, useEnrichNow, useEnrichStatus, useRetryEnrichment, useSaveSettings, useSettings } from "../lib/api";
+import { formatBytes } from "../lib/format";
+import { useAppInfo, useClearImageCache, useImageCacheInfo, useDbInfo, useEnrichNow, useEnrichStatus, useRetryEnrichment, useSaveSettings, useSettings } from "../lib/api";
 
 const DEFAULTS: Record<string, string> = {
   server_base_url: "",
@@ -32,6 +33,9 @@ export default function Settings() {
   const enrich = useEnrichStatus();
   const enrichNow = useEnrichNow();
   const retry = useRetryEnrichment();
+  const cache = useImageCacheInfo();
+  const clearCache = useClearImageCache();
+  const app = useAppInfo();
   const [form, setForm] = useState<Record<string, string>>(DEFAULTS);
   const [showKey, setShowKey] = useState(false);
   const [refetchSource, setRefetchSource] = useState<string | null>(null);
@@ -202,6 +206,38 @@ export default function Settings() {
             <div><dt className="inline text-zinc-500">Schema version: </dt><dd className="inline">{db.data.schema_version}</dd></div>
           </dl>
         )}
+      </section>
+
+      <section className="mt-6 rounded-md border border-line bg-panel p-4 text-sm">
+        <h2 className="mb-2 font-medium text-zinc-300">Storage</h2>
+        <p className="text-zinc-400">
+          Image cache: {cache.data ? `${formatBytes(cache.data.bytes)} (${cache.data.files} files)` : "…"}
+        </p>
+        <button
+          type="button"
+          onClick={() => clearCache.mutate()}
+          disabled={clearCache.isPending}
+          className="mt-3 rounded-md border border-line bg-white/5 px-3 py-1.5 hover:bg-white/10 disabled:opacity-50"
+        >
+          Clear image cache
+        </button>
+        {(clearCache.error || cache.error) && (
+          <p className="mt-2 text-xs text-red-400">{String(clearCache.error ?? cache.error)}</p>
+        )}
+      </section>
+
+      <section className="mt-6 rounded-md border border-line bg-panel p-4 text-sm">
+        <h2 className="mb-2 font-medium text-zinc-300">About</h2>
+        <p className="text-zinc-400">
+          IXgame browses your ISP's local game server and downloads files for you to install yourself.
+        </p>
+        {app.data && (
+          <dl className="mt-2 space-y-1 text-zinc-400">
+            <div><dt className="inline text-zinc-500">Version: </dt><dd className="inline">{app.data.version}</dd></div>
+            <div><dt className="inline text-zinc-500">Data folder: </dt><dd className="inline break-all">{app.data.data_dir}</dd></div>
+          </dl>
+        )}
+        <p className="mt-3 text-xs text-zinc-500">Game info and images are provided by Steam and RAWG.</p>
       </section>
     </div>
   );

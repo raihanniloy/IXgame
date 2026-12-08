@@ -5,6 +5,7 @@ pub mod download;
 pub mod enrich;
 pub mod error;
 pub mod h5ai;
+pub mod imgcache;
 pub mod settings;
 
 use tauri::Manager;
@@ -15,6 +16,7 @@ pub struct AppState {
     pub sync_lock: tokio::sync::Mutex<()>,
     pub downloads: std::sync::Arc<download::manager::Manager>,
     pub enricher: std::sync::Arc<enrich::worker::Enricher>,
+    pub images: std::sync::Arc<imgcache::ImageCache>,
 }
 
 fn enrich_emitter(app: tauri::AppHandle) -> enrich::worker::Emit {
@@ -77,6 +79,21 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .register_asynchronous_uri_scheme_protocol(imgcache::SCHEME, |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            let path = request.uri().path().to_string();
+            tauri::async_runtime::spawn(async move {
+                let state = app.state::<AppState>();
+                let base = state
+                    .db
+                    .conn()
+                    .ok()
+                    .and_then(|c| settings::get_all(&*c, &state.default_download_dir).ok())
+                    .map(|cfg| cfg[settings::SERVER_BASE_URL].clone())
+                    .unwrap_or_default();
+                responder.respond(state.images.respond(&path, &base).await);
+            });
+        })
         .setup(|app| {
             let paths = app.path();
             let db_path = paths.app_data_dir()?.join("ixgame.sqlite3");
@@ -100,7 +117,8 @@ pub fn run() {
             );
             tauri::async_runtime::spawn(enricher.clone().run_worker());
             enricher.wake(); // pick up anything pending from last run
-            app.manage(AppState { db, default_download_dir, sync_lock: Default::default(), downloads, enricher });
+            let images = std::sync::Arc::new(imgcache::ImageCache::new(paths.app_cache_dir()?.join("covers")));
+            app.manage(AppState { db, default_download_dir, sync_lock: Default::default(), downloads, enricher, images });
             auto_sync(app.handle().clone());
             Ok(())
         })
@@ -126,6 +144,9 @@ pub fn run() {
             commands::search_metadata,
             commands::set_metadata_match,
             commands::list_genres,
+            commands::image_cache_info,
+            commands::clear_image_cache,
+            commands::app_info,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

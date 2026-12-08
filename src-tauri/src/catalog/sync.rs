@@ -18,6 +18,8 @@ use crate::error::{AppError, AppResult};
 use crate::h5ai::{self, Client, Item};
 
 pub const META_LAST_SYNC: &str = "last_sync_at";
+pub const META_LAST_ATTEMPT: &str = "last_sync_attempt_at";
+pub const META_LAST_ERROR: &str = "last_sync_error";
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct SyncReport {
