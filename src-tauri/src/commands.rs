@@ -125,6 +125,19 @@ pub fn download_plan(state: State<'_, AppState>, release_id: i64, dest_dir: Opti
     state.downloads.plan(release_id, dest_dir)
 }
 
+/// Free bytes on the volume holding `path` (default: the configured download dir).
+#[tauri::command]
+pub fn disk_free(state: State<'_, AppState>, path: Option<String>) -> AppResult<Option<u64>> {
+    let dir = match path.filter(|p| !p.trim().is_empty()) {
+        Some(p) => p,
+        None => settings::get_all(&*state.db.conn()?, &state.default_download_dir)?
+            .get(settings::DOWNLOAD_DIR)
+            .cloned()
+            .unwrap_or_else(|| state.default_download_dir.clone()),
+    };
+    Ok(crate::download::manager::free_space(std::path::Path::new(&dir)))
+}
+
 #[tauri::command]
 pub fn start_download(state: State<'_, AppState>, release_id: i64, dest_dir: Option<String>) -> AppResult<DownloadInfo> {
     state.downloads.start(release_id, dest_dir)

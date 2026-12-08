@@ -1,14 +1,92 @@
 @import "tailwindcss";
 
 @theme {
-  --color-app: #121212;
-  --color-sidebar: #18181b;
-  --color-panel: #1f1f23;
-  --color-line: #2e2e33;
-  --color-accent: #2f80ed;
-  --color-accent-hover: #4a93f5;
+  --color-app: #07060f;
+  --color-panel: rgba(16, 13, 34, 0.85);
+  --color-field: #0a0817;
+  --color-ink: #f4f0ff;
+  --color-soft: #e6e0ff;
+  --color-soft2: #d6d0f0;
+  --color-muted: #a9a3c9;
+  --color-faint: #8c86b0;
+  --color-neon-cyan: #22e4ff;
+  --color-neon-purple: #a855f7;
+  --color-neon-pink: #ff2e9a;
+  --color-pink-light: #ff6fb8;
+  --color-gold: #ffd166;
+  --color-mint: #3dffc5;
+  --color-danger: #d4136f;
+  --color-line: rgba(168, 85, 247, 0.25);
+  --color-line-strong: rgba(168, 85, 247, 0.4);
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Exo 2", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --shadow-glow-pink: 0 0 24px rgba(255, 46, 154, 0.55);
+  --shadow-glow-cyan: 0 0 18px rgba(34, 228, 255, 0.2);
 }
 
 html, body, #root { height: 100%; }
-body { margin: 0; background: var(--color-app); color: #e4e4e7; font-family: var(--font-sans); }
+body {
+  margin: 0;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  background:
+    radial-gradient(900px 520px at 88% -8%, rgba(255, 46, 154, 0.16), transparent 62%),
+    radial-gradient(760px 520px at 30% 108%, rgba(34, 228, 255, 0.09), transparent 60%),
+    var(--color-app);
+  background-attachment: fixed;
+}
+
+/* Cyan focus ring for every interactive element */
+:where(a, button, input, select, textarea, [role="radio"], [tabindex]):focus-visible {
+  outline: 2px solid var(--color-neon-cyan);
+  outline-offset: 2px;
+}
+input::placeholder { color: var(--color-faint); }
+input[type="checkbox"] { accent-color: var(--color-neon-pink); }
+select option { background: #0d0a1f; color: var(--color-ink); }
+
+/* Thin dark scrollbars */
+* { scrollbar-width: thin; scrollbar-color: rgba(168, 85, 247, 0.4) transparent; }
+
+.title-grad {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.5px;
+  text-transform: uppercase;
+  background: linear-gradient(90deg, #22e4ff 0%, #a855f7 50%, #ff2e9a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  padding-right: 6px;
+}
+.font-exo { font-family: var(--font-display); font-style: italic; text-transform: uppercase; }
+
+.scanlines {
+  background: repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px 4px);
+}
+
+/* Synthwave sun + grid used as hero fallback */
+.synth-sky { background: linear-gradient(180deg, #1a0638 0%, #5a0f6e 38%, #c2156e 70%, #ff7a3d 100%); }
+.synth-sun {
+  background: linear-gradient(180deg, #ffd166 0%, #ff8a3d 45%, #ff2e9a 100%);
+  box-shadow: 0 0 80px rgba(255, 138, 61, 0.6);
+  -webkit-mask-image: linear-gradient(180deg, #000 0 52%, transparent 52% 56%, #000 56% 64%, transparent 64% 69%, #000 69% 76%, transparent 76% 82%, #000 82% 88%, transparent 88% 95%, #000 95%);
+  mask-image: linear-gradient(180deg, #000 0 52%, transparent 52% 56%, #000 56% 64%, transparent 64% 69%, #000 69% 76%, transparent 76% 82%, #000 82% 88%, transparent 88% 95%, #000 95%);
+}
+.synth-grid {
+  background:
+    repeating-linear-gradient(90deg, rgba(34, 228, 255, 0.35) 0 1px, transparent 1px 64px),
+    repeating-linear-gradient(180deg, rgba(34, 228, 255, 0.35) 0 1px, transparent 1px 14px),
+    linear-gradient(180deg, rgba(20, 4, 40, 0.6), #12042a);
+}
+
+/* Game card hover */
+.game-card .cover { transition: transform 0.2s ease, box-shadow 0.2s ease; }
+.game-card:hover .cover,
+.game-card:focus-visible .cover {
+  transform: translateY(-3px);
+  box-shadow: 0 0 0 1px #ff2e9a, 0 10px 36px rgba(255, 46, 154, 0.35);
+}

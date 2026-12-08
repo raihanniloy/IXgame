@@ -2,56 +2,28 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import CoverImage from "../components/CoverImage";
 import {
+  Button,
+  ICONS,
+  Icon,
+  Modal,
+  PageTitle,
+  ProgressBar,
+  SectionTitle,
+  StatTile,
+  StatusPill,
+} from "../components/ui";
+import {
   openDownloadFolder,
   useCancelDownload,
+  useDiskFree,
   useDownloads,
   usePauseDownload,
   useRemoveDownload,
   useResumeDownload,
   type DownloadInfo,
-  type DownloadStatus,
 } from "../lib/api";
 import { useDownloadStore } from "../lib/downloadStore";
 import { cachedImage, formatBytes, formatDuration, formatSpeed } from "../lib/format";
-
-const BADGE: Record<DownloadStatus, string> = {
-  queued: "bg-zinc-500/20 text-zinc-300",
-  active: "bg-accent/20 text-accent",
-  paused: "bg-amber-500/20 text-amber-300",
-  completed: "bg-green-500/20 text-green-300",
-  failed: "bg-red-500/20 text-red-300",
-  cancelled: "bg-white/10 text-zinc-400",
-};
-
-const BAR: Record<DownloadStatus, string> = {
-  queued: "bg-zinc-500",
-  active: "bg-accent",
-  paused: "bg-amber-400",
-  completed: "bg-green-500",
-  failed: "bg-red-500",
-  cancelled: "bg-zinc-600",
-};
-
-function Btn({
-  children,
-  onClick,
-  danger = false,
-}: {
-  children: React.ReactNode;
-  onClick: () => void;
-  danger?: boolean;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`rounded-md border border-line px-3 py-1.5 text-xs hover:bg-white/10 ${
-        danger ? "bg-white/5 text-red-300" : "bg-white/5 text-zinc-200"
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
 
 function CancelDialog({
   d,
@@ -64,52 +36,68 @@ function CancelDialog({
 }) {
   const [del, setDel] = useState(false);
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6"
-      role="dialog"
-      aria-modal="true"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-md rounded-lg border border-line bg-panel p-6 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 className="text-lg font-semibold text-zinc-100">Cancel download?</h2>
-        <p className="mt-2 text-sm text-zinc-400">{d.title}</p>
-        <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
-          <input
-            type="checkbox"
-            checked={del}
-            onChange={(e) => setDel(e.target.checked)}
-            className="accent-[var(--color-accent)]"
-          />
-          Also delete downloaded files
-        </label>
-        <div className="mt-6 flex justify-end gap-3">
-          <button
-            onClick={onClose}
-            className="rounded-md border border-line bg-white/5 px-4 py-2 text-sm text-zinc-200 hover:bg-white/10"
-          >
+    <Modal
+      alert
+      tone="pink"
+      width="max-w-[480px]"
+      labelId="cx-title"
+      title="Cancel download?"
+      subtitle={`${d.title} · ${formatBytes(d.bytes_done)} of ${formatBytes(d.bytes_total)} done`}
+      onClose={onClose}
+      icon={
+        <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-neon-pink/50 bg-neon-pink/15 text-pink-light">
+          <Icon d={ICONS.warn} size={22} />
+        </span>
+      }
+      footer={
+        <>
+          <Button size="lg" onClick={onClose}>
             Keep downloading
-          </button>
-          <button
-            onClick={() => onConfirm(del)}
-            className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-500"
-          >
+          </Button>
+          <Button variant="solid-danger" size="lg" onClick={() => onConfirm(del)}>
             Cancel download
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </>
+      }
+    >
+      <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-line-strong/75 bg-field px-3.5 text-sm">
+        <input
+          type="checkbox"
+          checked={del}
+          onChange={(e) => setDel(e.target.checked)}
+          className="m-0 h-[18px] w-[18px]"
+        />
+        Also delete downloaded files
+      </label>
+    </Modal>
   );
 }
 
-function Row({ d, onCancel }: { d: DownloadInfo; onCancel: (d: DownloadInfo) => void }) {
+function useRun() {
+  const [err, setErr] = useState<string | null>(null);
+  const run = (fn: () => Promise<unknown>) => {
+    setErr(null);
+    fn().catch((e) => setErr(String(e)));
+  };
+  return { err, run };
+}
+
+function TitleLink({ d, className }: { d: DownloadInfo; className: string }) {
+  return d.game_id != null ? (
+    <Link to={`/game/${d.game_id}`} className={`${className} block truncate text-ink no-underline hover:underline`}>
+      {d.title}
+    </Link>
+  ) : (
+    <div className={`${className} truncate`}>{d.title}</div>
+  );
+}
+
+/** Big card for active / paused downloads. */
+function ActiveCard({ d, onCancel }: { d: DownloadInfo; onCancel: (d: DownloadInfo) => void }) {
   const live = useDownloadStore((s) => s.progress[d.id]);
   const pause = usePauseDownload();
   const resume = useResumeDownload();
-  const remove = useRemoveDownload();
-  const [err, setErr] = useState<string | null>(null);
+  const { err, run } = useRun();
 
   const active = d.status === "active";
   const p = active && live ? live : null;
@@ -117,97 +105,149 @@ function Row({ d, onCancel }: { d: DownloadInfo; onCancel: (d: DownloadInfo) => 
   const total = p?.bytes_total ?? d.bytes_total;
   const filesDone = p?.files_done ?? d.files_done;
   const fileCount = p?.file_count ?? d.file_count;
-  const pct = total > 0 ? Math.min(100, (done / total) * 100) : d.status === "completed" ? 100 : 0;
-
-  const run = (fn: () => Promise<unknown>) => {
-    setErr(null);
-    fn().catch((e) => setErr(String(e)));
-  };
-
-  const stats: string[] = [`${formatBytes(done)} of ${formatBytes(total)}`];
-  if (p && p.speed_bps > 0) stats.push(formatSpeed(p.speed_bps));
-  if (p && p.eta_secs != null) stats.push(`ETA ${formatDuration(p.eta_secs)}`);
+  const pct = total > 0 ? Math.min(100, (done / total) * 100) : 0;
 
   return (
-    <div className="flex gap-4 rounded-lg border border-line bg-panel p-4">
-      <CoverImage src={cachedImage(d.cover_url)} title={d.title} className="w-14 shrink-0 self-start" textClass="text-lg" />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            {d.game_id != null ? (
-              <Link to={`/game/${d.game_id}`} className="block truncate font-medium text-zinc-100 hover:underline">
-                {d.title}
-              </Link>
-            ) : (
-              <div className="truncate font-medium text-zinc-100">{d.title}</div>
-            )}
-            <div className="truncate text-xs text-zinc-500">{d.folder_name}</div>
+    <article className="flex flex-wrap gap-6 rounded-2xl border border-neon-pink/45 bg-[linear-gradient(135deg,rgba(255,46,154,0.10),rgba(16,13,34,0.9)_40%)] p-6 shadow-[0_0_34px_rgba(255,46,154,0.16)]">
+      <CoverImage
+        src={cachedImage(d.cover_url)}
+        title={d.title}
+        textClass="text-2xl"
+        className="w-24 shrink-0 self-start !rounded-[10px]"
+      />
+      <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-3">
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <TitleLink d={d} className="text-xl font-bold" />
+            <p className="m-0 mt-1 truncate font-mono text-[13px] text-muted">{d.folder_name}</p>
           </div>
-          <span className={`shrink-0 rounded px-2 py-0.5 text-[11px] capitalize ${BADGE[d.status]}`}>
-            {d.status}
+          <StatusPill tone={active ? "cyan" : "gold"}>{active ? "Active" : "Paused"}</StatusPill>
+        </div>
+        <div className="flex items-end gap-3.5">
+          <span className="font-exo text-[40px] font-black leading-[0.9] text-white">
+            {Math.floor(pct)}
+            <span className="text-[22px]">%</span>
           </span>
+          <ProgressBar pct={pct} height={10} tone={active ? "gradient" : "muted"} className="mb-1.5 flex-1" />
         </div>
-
-        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
-          <div className={`h-full ${BAR[d.status]}`} style={{ width: `${pct}%` }} />
-        </div>
-        <div className="mt-2 flex flex-wrap gap-x-3 text-xs tabular-nums text-zinc-400">
-          <span>{stats.join(" · ")}</span>
+        <div className="flex flex-wrap gap-x-[22px] gap-y-2 text-sm tabular-nums text-muted">
           <span>
-            {filesDone}/{fileCount} files
+            <strong className="font-semibold text-ink">{formatBytes(done)}</strong> of {formatBytes(total)}
+          </span>
+          {p && p.speed_bps > 0 && (
+            <span>
+              <strong className="font-semibold text-neon-cyan">{formatSpeed(p.speed_bps)}</strong>
+            </span>
+          )}
+          {p && p.eta_secs != null && (
+            <span>
+              ETA <strong className="font-semibold text-ink">{formatDuration(p.eta_secs)}</strong>
+            </span>
+          )}
+          <span>
+            {filesDone} / {fileCount} files
           </span>
         </div>
         {active && p && p.current_files.length > 0 && (
-          <div className="mt-1 truncate text-xs text-zinc-500">{p.current_files.join(", ")}</div>
+          <code className="truncate font-mono text-xs text-faint">{p.current_files.join(", ")}</code>
         )}
-        {d.status === "failed" && d.error && (
-          <p className="mt-1 break-words text-xs text-red-400">{d.error}</p>
-        )}
-        {err && <p className="mt-1 break-words text-xs text-red-400">{err}</p>}
-
-        <div className="mt-3 flex gap-2">
-          {(d.status === "active" || d.status === "queued") && (
-            <Btn onClick={() => run(() => pause.mutateAsync(d.id))}>Pause</Btn>
+        {err && <p className="m-0 break-words text-xs text-pink-light">{err}</p>}
+        <div className="mt-1 flex flex-wrap gap-2.5">
+          {active ? (
+            <Button variant="cyan" onClick={() => run(() => pause.mutateAsync(d.id))}>
+              <Icon d={ICONS.pause} size={14} />
+              Pause
+            </Button>
+          ) : (
+            <Button variant="cyan" onClick={() => run(() => resume.mutateAsync(d.id))}>
+              <Icon d={ICONS.play} size={14} />
+              Resume
+            </Button>
           )}
-          {d.status === "paused" && <Btn onClick={() => run(() => resume.mutateAsync(d.id))}>Resume</Btn>}
-          {(d.status === "active" || d.status === "queued" || d.status === "paused") && (
-            <Btn danger onClick={() => onCancel(d)}>
-              Cancel
-            </Btn>
-          )}
-          {(d.status === "failed" || d.status === "cancelled") && (
-            <Btn onClick={() => run(() => resume.mutateAsync(d.id))}>Retry</Btn>
-          )}
-          {d.status === "completed" && <Btn onClick={() => run(() => openDownloadFolder(d.id))}>Open folder</Btn>}
-          {(d.status === "completed" || d.status === "failed" || d.status === "cancelled") && (
-            <Btn onClick={() => run(() => remove.mutateAsync(d.id))}>Remove</Btn>
-          )}
+          <Button variant="danger" onClick={() => onCancel(d)}>
+            Cancel
+          </Button>
         </div>
       </div>
-    </div>
+    </article>
+  );
+}
+
+/** Compact row for queued / completed / failed / cancelled downloads. */
+function Row({ d, onCancel }: { d: DownloadInfo; onCancel: (d: DownloadInfo) => void }) {
+  const pause = usePauseDownload();
+  const resume = useResumeDownload();
+  const remove = useRemoveDownload();
+  const { err, run } = useRun();
+
+  let note: React.ReactNode;
+  if (d.status === "queued") note = "waits for a free slot";
+  else if (d.status === "completed")
+    note = <span className="font-semibold text-mint">Done — ready to extract</span>;
+  else if (d.status === "failed") note = <span className="font-semibold text-pink-light">Failed</span>;
+  else note = <span className="font-semibold text-faint">Cancelled</span>;
+
+  return (
+    <article className="flex flex-wrap items-center gap-[18px] rounded-[14px] border border-line bg-panel px-5 py-4">
+      <CoverImage
+        src={cachedImage(d.cover_url)}
+        title={d.title}
+        textClass="text-lg"
+        className="w-12 shrink-0 !rounded-lg"
+      />
+      <div className="min-w-0 flex-[1_1_240px]">
+        <TitleLink d={d} className="text-base font-bold" />
+        <p className="m-0 mt-1 truncate text-sm text-muted">
+          {formatBytes(d.bytes_total)} · {d.files_done}/{d.file_count} files · {note}
+        </p>
+        <p className="m-0 mt-0.5 truncate font-mono text-xs text-faint">{d.folder_name}</p>
+        {d.status === "failed" && d.error && (
+          <p className="m-0 mt-1 break-words text-xs text-pink-light">{d.error}</p>
+        )}
+        {err && <p className="m-0 mt-1 break-words text-xs text-pink-light">{err}</p>}
+      </div>
+      <div className="flex flex-wrap gap-2.5">
+        {d.status === "queued" && (
+          <>
+            <Button onClick={() => run(() => pause.mutateAsync(d.id))}>Pause</Button>
+            <Button variant="danger" onClick={() => onCancel(d)}>
+              Cancel
+            </Button>
+          </>
+        )}
+        {(d.status === "failed" || d.status === "cancelled") && (
+          <Button onClick={() => run(() => resume.mutateAsync(d.id))}>Retry</Button>
+        )}
+        {d.status === "completed" && (
+          <Button onClick={() => run(() => openDownloadFolder(d.id))}>
+            <Icon d={ICONS.folder} size={16} />
+            Open folder
+          </Button>
+        )}
+        {(d.status === "completed" || d.status === "failed" || d.status === "cancelled") && (
+          <Button onClick={() => run(() => remove.mutateAsync(d.id))}>Remove</Button>
+        )}
+      </div>
+    </article>
   );
 }
 
 function Section({
   title,
   items,
-  onCancel,
+  children,
 }: {
   title: string;
   items: DownloadInfo[];
-  onCancel: (d: DownloadInfo) => void;
+  children: (d: DownloadInfo) => React.ReactNode;
 }) {
   if (items.length === 0) return null;
   return (
-    <section className="mt-8">
-      <h2 className="mb-3 text-lg font-semibold text-zinc-100">
-        {title} <span className="text-sm font-normal text-zinc-500">{items.length}</span>
-      </h2>
-      <div className="space-y-3">
-        {items.map((d) => (
-          <Row key={d.id} d={d} onCancel={onCancel} />
-        ))}
-      </div>
+    <section className="flex flex-col gap-3.5">
+      <SectionTitle size="md" count={items.length}>
+        {title}
+      </SectionTitle>
+      <div className="flex flex-col gap-3.5">{items.map(children)}</div>
     </section>
   );
 }
@@ -215,23 +255,45 @@ function Section({
 export default function Downloads() {
   const downloads = useDownloads();
   const cancel = useCancelDownload();
+  const free = useDiskFree().data ?? null;
+  const progress = useDownloadStore((s) => s.progress);
   const [cancelling, setCancelling] = useState<DownloadInfo | null>(null);
   const items = downloads.data ?? [];
 
-  const inProgress = items.filter((d) => ["active", "queued", "paused"].includes(d.status));
+  const inProgress = items.filter((d) => d.status === "active" || d.status === "paused");
+  const queued = items.filter((d) => d.status === "queued");
   const completed = items.filter((d) => d.status === "completed");
   const failed = items.filter((d) => d.status === "failed" || d.status === "cancelled");
 
+  const speed = inProgress.reduce((n, d) => n + (d.status === "active" ? (progress[d.id]?.speed_bps ?? 0) : 0), 0);
+  const queueCount = inProgress.length + queued.length;
+
   return (
-    <div className="p-8">
-      <h1 className="text-2xl font-semibold">Downloads</h1>
-      {downloads.error && <p className="mt-4 text-sm text-red-400">{String(downloads.error)}</p>}
+    <div className="flex flex-col gap-[30px] px-10 pb-12 pt-[30px]">
+      <div className="flex flex-wrap items-end justify-between gap-[18px]">
+        <PageTitle>Downloads</PageTitle>
+        <div className="flex flex-wrap gap-3">
+          <StatTile label="Speed" tone="cyan" value={formatSpeed(speed)} />
+          <StatTile label="Queue" value={`${queueCount} ${queueCount === 1 ? "game" : "games"}`} />
+          <StatTile label="Free space" value={free != null ? formatBytes(free) : "—"} />
+        </div>
+      </div>
+      {downloads.error && <p className="m-0 text-sm text-pink-light">{String(downloads.error)}</p>}
       {items.length === 0 && !downloads.isLoading && (
-        <div className="mt-24 text-center text-zinc-500">No downloads</div>
+        <div className="mt-20 text-center text-muted">No downloads</div>
       )}
-      <Section title="In progress" items={inProgress} onCancel={setCancelling} />
-      <Section title="Completed" items={completed} onCancel={setCancelling} />
-      <Section title="Failed / cancelled" items={failed} onCancel={setCancelling} />
+      <Section title="In progress" items={inProgress}>
+        {(d) => <ActiveCard key={d.id} d={d} onCancel={setCancelling} />}
+      </Section>
+      <Section title="Queued" items={queued}>
+        {(d) => <Row key={d.id} d={d} onCancel={setCancelling} />}
+      </Section>
+      <Section title="Completed" items={completed}>
+        {(d) => <Row key={d.id} d={d} onCancel={setCancelling} />}
+      </Section>
+      <Section title="Failed / cancelled" items={failed}>
+        {(d) => <Row key={d.id} d={d} onCancel={setCancelling} />}
+      </Section>
       {cancelling && (
         <CancelDialog
           d={cancelling}

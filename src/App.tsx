@@ -40,9 +40,9 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [navigate, location.pathname]);
   return (
-    <div className="flex h-full bg-app text-zinc-200">
+    <div className="flex h-full text-ink">
       <Sidebar />
-      <main className="ml-56 flex-1 overflow-y-auto">
+      <main className="ml-64 flex-1 overflow-y-auto">
         <ErrorBoundary>
         <Routes>
           <Route path="/" element={<Store />} />

@@ -132,6 +132,7 @@ pub fn run() {
             commands::get_game,
             commands::list_downloads,
             commands::download_plan,
+            commands::disk_free,
             commands::start_download,
             commands::pause_download,
             commands::resume_download,

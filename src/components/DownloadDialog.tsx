@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useDownloadPlan, useStartDownload, type Release } from "../lib/api";
-import { formatBytes } from "../lib/format";
+import { cachedImage, formatBytes } from "../lib/format";
+import CoverImage from "./CoverImage";
+import { Button, ICONS, Icon, InfoNote, Modal, ProgressBar, monoInputCls } from "./ui";
 
 export default function DownloadDialog({
   release,
@@ -41,70 +43,91 @@ export default function DownloadDialog({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6"
-      role="dialog"
-      aria-modal="true"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-lg rounded-lg border border-line bg-panel p-6 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 className="text-lg font-semibold text-zinc-100">Download</h2>
-        <p className="mt-1 text-sm text-zinc-300">{title}</p>
-        <p className="break-all text-xs text-zinc-500">{release.folder_name}</p>
-        <p className="mt-1 text-xs text-zinc-400">
-          Total size: {formatBytes(release.total_size)} · {release.file_count}{" "}
-          {release.file_count === 1 ? "file" : "files"}
-        </p>
-
-        <div className="mt-5">
-          <div className="text-xs font-medium text-zinc-400">Destination</div>
-          <div className="mt-1 flex items-center gap-2">
-            <div className="min-w-0 flex-1 break-all rounded-md border border-line bg-app px-3 py-2 text-xs text-zinc-300">
-              {plan.data?.dest_dir ?? destDir ?? "…"}
-            </div>
-            <button
-              onClick={change}
-              className="shrink-0 rounded-md border border-line bg-white/5 px-3 py-2 text-sm text-zinc-200 hover:bg-white/10"
-            >
-              Change…
-            </button>
-          </div>
-        </div>
-
-        {plan.data && (
-          <p className={`mt-3 text-xs ${noSpace ? "text-red-400" : "text-zinc-400"}`}>
-            {free === null
-              ? `Needs ${formatBytes(needed)} (free space unknown)`
-              : `Needs ${formatBytes(needed)} · ${formatBytes(free)} free`}
-            {noSpace && " — not enough disk space"}
-          </p>
-        )}
-        {plan.error && <p className="mt-3 text-xs text-red-400">{String(plan.error)}</p>}
-
-        <p className="mt-4 text-xs text-zinc-500">
-          Files are only downloaded. Extract and install them yourself.
-        </p>
-        {error && <p className="mt-3 break-words text-xs text-red-400">{error}</p>}
-
-        <div className="mt-6 flex justify-end gap-3">
-          <button
-            onClick={onClose}
-            className="rounded-md border border-line bg-white/5 px-4 py-2 text-sm text-zinc-200 hover:bg-white/10"
-          >
+    <Modal
+      title="Download"
+      labelId="dl-title"
+      onClose={onClose}
+      footer={
+        <>
+          <Button size="lg" onClick={onClose}>
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="primary"
+            size="lg"
             onClick={submit}
             disabled={!plan.data || noSpace || start.isPending}
-            className="rounded-md bg-accent px-5 py-2 text-sm font-semibold text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
+            <Icon d={ICONS.download} size={16} stroke={2.4} />
             {start.isPending ? "Starting…" : "Start download"}
-          </button>
+          </Button>
+        </>
+      }
+    >
+      <div className="flex items-center gap-4">
+        <CoverImage
+          src={cachedImage(release.cover_url)}
+          title={title}
+          showInitials={false}
+          className="w-14 shrink-0 !rounded-lg"
+        />
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="text-lg font-bold">{title}</div>
+          <div className="break-all text-sm text-muted">{release.folder_name}</div>
+          <div className="text-[13px] text-soft">
+            <strong className="text-neon-cyan">{formatBytes(release.total_size)}</strong> ·{" "}
+            {release.file_count} {release.file_count === 1 ? "file" : "files"}
+          </div>
         </div>
       </div>
-    </div>
+
+      <div className="flex flex-col gap-2">
+        <label htmlFor="dest" className="text-[13px] font-semibold text-muted">
+          Destination
+        </label>
+        <div className="flex gap-2.5">
+          <input
+            id="dest"
+            readOnly
+            title={plan.data?.dest_dir ?? destDir ?? ""}
+            value={plan.data?.dest_dir ?? destDir ?? "…"}
+            className={`${monoInputCls} !text-[13px] text-ellipsis`}
+          />
+          <Button onClick={change} className="shrink-0">
+            Change…
+          </Button>
+        </div>
+      </div>
+
+      {plan.data && (
+        <div className="flex flex-col gap-2">
+          <div className={`flex justify-between text-[13px] ${noSpace ? "text-pink-light" : "text-muted"}`}>
+            <span>
+              Needs <strong className="text-ink">{formatBytes(needed)}</strong>
+            </span>
+            <span>
+              {free === null ? (
+                "free space unknown"
+              ) : (
+                <>
+                  <strong className="text-ink">{formatBytes(free)}</strong> free
+                  {noSpace && " — not enough disk space"}
+                </>
+              )}
+            </span>
+          </div>
+          {free !== null && (
+            <ProgressBar
+              pct={free > 0 ? Math.max(1.5, Math.min(100, (needed / free) * 100)) : 100}
+              tone={noSpace ? "danger" : "gradient"}
+            />
+          )}
+        </div>
+      )}
+      {plan.error && <p className="m-0 break-words text-xs text-pink-light">{String(plan.error)}</p>}
+
+      <InfoNote>Files are only downloaded. Extract and install them yourself.</InfoNote>
+      {error && <p className="m-0 break-words text-xs text-pink-light">{error}</p>}
+    </Modal>
   );
 }

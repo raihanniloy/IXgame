@@ -1,37 +1,51 @@
 import { Link } from "react-router-dom";
 import type { GameCard as GameCardData } from "../lib/api";
 import CoverImage from "./CoverImage";
+import { Pill } from "./ui";
 import { cachedImage, formatBytes } from "../lib/format";
 
 export default function GameCard({ game }: { game: GameCardData }) {
   return (
     <Link
       to={`/game/${game.id}`}
-      className="group block transition duration-150 hover:-translate-y-1 hover:brightness-110"
+      className="game-card flex min-w-0 flex-col gap-2.5 rounded-xl text-ink no-underline"
     >
-      <CoverImage src={cachedImage(game.cover_url)} title={game.title} />
-      <h3 className="mt-2 line-clamp-2 text-sm font-medium text-zinc-100">{game.title}</h3>
-      <p className="mt-0.5 text-xs text-zinc-500">
-        {formatBytes(game.max_size)}
-        {game.release_count > 1 && ` · ${game.release_count} versions`}
-      </p>
-      {(game.rating != null || game.genres.length > 0) && (
-        <div className="mt-0.5 flex items-center justify-between gap-2 text-xs">
-          <span className="truncate text-zinc-500">{game.genres[0] ?? ""}</span>
+      <CoverImage
+        src={cachedImage(game.cover_url)}
+        title={game.title}
+        showInitials={false}
+        className="cover"
+      >
+        <div aria-hidden="true" className="scanlines pointer-events-none absolute inset-0" />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[linear-gradient(0deg,rgba(7,6,15,0.92)_0%,rgba(7,6,15,0.15)_55%,rgba(7,6,15,0)_100%)]"
+        />
+        {game.release_count > 1 && (
+          <span className="absolute right-2.5 top-2.5 rounded-md border border-neon-cyan/60 bg-app/75 px-2 py-1 text-[11px] font-bold text-neon-cyan">
+            {game.release_count} versions
+          </span>
+        )}
+        <span className="font-exo absolute inset-x-3 bottom-3 line-clamp-3 text-[19px] font-extrabold leading-[1.08] text-white [text-shadow:0_2px_12px_rgba(0,0,0,0.6)]">
+          {game.title}
+        </span>
+      </CoverImage>
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <span className="truncate text-[15px] font-semibold leading-snug" title={game.title}>
+          {game.title}
+        </span>
+        <div className="flex items-center gap-2 text-[13px] text-muted">
+          <span className="shrink-0">{formatBytes(game.max_size)}</span>
+          {game.repackers.length > 0 && (
+            <Pill tone="purple" className="min-w-0 truncate">
+              {game.repackers[0]}
+            </Pill>
+          )}
           {game.rating != null && (
-            <span className="shrink-0 text-amber-300">★ {game.rating.toFixed(1)}</span>
+            <span className="ml-auto shrink-0 font-semibold text-gold">★ {game.rating.toFixed(1)}</span>
           )}
         </div>
-      )}
-      {game.repackers.length > 0 && (
-        <div className="mt-1 flex flex-wrap gap-1">
-          {game.repackers.slice(0, 2).map((r) => (
-            <span key={r} className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-zinc-400">
-              {r}
-            </span>
-          ))}
-        </div>
-      )}
+      </div>
     </Link>
   );
 }

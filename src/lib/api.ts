@@ -299,6 +299,12 @@ export const startDownload = (releaseId: number, destDir: string | null): Promis
   invoke("start_download", { releaseId, destDir });
 export const openDownloadFolder = (id: number): Promise<void> => invoke("open_download_folder", { id });
 
+/** Free bytes on the volume of `path` (default: configured download folder). */
+export const diskFree = (path: string | null = null): Promise<number | null> =>
+  invoke("disk_free", { path });
+export const useDiskFree = (path: string | null = null) =>
+  useQuery({ queryKey: ["disk_free", path], queryFn: () => diskFree(path), refetchInterval: 30_000 });
+
 export const useDownloads = () => useQuery({ queryKey: ["downloads"], queryFn: listDownloads });
 
 export const useDownloadPlan = (releaseId: number, destDir: string | null, enabled: boolean) =>
